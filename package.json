@@ -1,0 +1,19 @@
+{
+  "name": "strands-desde-cero",
+  "scripts": {
+    "dev": "node ui/server.ts",
+    "reset": "node ui/reset.ts"
+  },
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/client": "^2.4.0",
+    "@strands-agents/sdk": "^1.24.0",
+    "openai": "^6.49.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2"
+  },
+  "private": true
+}

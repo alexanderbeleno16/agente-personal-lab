@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Strands desde cero</title>
+<link rel="icon" id="icon">
+<style>
+  @font-face { font-family: 'Geist Pixel'; src: url(/fonts/GeistPixel-Square.woff2) format('woff2'); }
+  @font-face { font-family: 'Geist Mono'; src: url(/fonts/GeistMono-Variable.woff2) format('woff2'); font-weight: 100 900; }
+
+  :root {
+    --bg: #0a0a0a; --fg: #ededed; --dim: #6f6f6f; --line: #2a2a2a;
+    --green: #00cc60; --red: #ff5c5c;
+    --dither: repeating-conic-gradient(currentColor 0 25%, transparent 0 50%) 0 0 / 4px 4px;
+    --band: 30vh;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body { background: var(--bg); color: var(--fg); font: 400 16px/1.7 'Geist Mono', ui-monospace, monospace; -webkit-font-smoothing: antialiased; }
+  ::selection { background: var(--green); color: var(--bg); }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+
+  nav, #logout { position: fixed; top: 20px; font-size: 12px; z-index: 3; }
+  nav { left: 24px; display: flex; gap: 16px; }
+  #logout { right: 24px; }
+  nav a, #logout { color: var(--dim); text-decoration: none; }
+  nav a:hover, nav a.on { color: var(--fg); }
+  #logout:hover { color: var(--red); }
+
+  /* Los pasos del vídeo: se van marcando según lo que ya tiene tu agente */
+  #steps { position: fixed; left: 24px; top: 72px; z-index: 2; display: grid; gap: 14px; list-style: none; padding: 0; font: 14px/1 'Geist Pixel', monospace; color: var(--dim); pointer-events: none; }
+  #steps li { display: flex; align-items: center; gap: 12px; }
+  #steps i { width: 12px; height: 12px; outline: 1px solid var(--line); }
+  #steps .done { color: var(--green); }
+  #steps .done i { background: currentColor; outline: 0; }
+  #steps .new i { animation: land 1.2s steps(6); }
+  @keyframes land { 0%, 85% { background: var(--dither); } }
+  @media (max-width: 1180px) { #steps { display: none; } }
+
+  /* La entrenadora arriba; los expertos a los que consulta aparecen dentro de la conversación */
+  .who { position: relative; flex: none; display: block; color: var(--green); }
+  .who img { width: 100%; height: 100%; display: block; image-rendering: pixelated; outline: 2px solid; outline-offset: 3px; }
+  .who.busy::after { content: ''; position: absolute; right: -6px; bottom: -6px; width: 12px; height: 12px; background: var(--dither) var(--bg); animation: shift .35s steps(2) infinite; }
+  #coach { position: fixed; inset: 20px 0 auto; z-index: 2; display: grid; justify-items: center; gap: 10px; font: 13px/1 'Geist Pixel', monospace; color: var(--green); pointer-events: none; }
+  #coach .who { width: 64px; height: 64px; }
+
+  .expert { display: flex; gap: 22px; padding: 4px 0 4px 3px; }
+  .expert > div { display: grid; gap: 8px; min-width: 0; }
+  .expert .who { width: 56px; height: 56px; margin-top: 4px; }
+  .expert:not(.ok, .ko) .who { color: var(--dim); }
+  .expert.ko .who { color: var(--red); }
+  .expert h3 { font: 400 18px/1.4 'Geist Pixel', monospace; color: var(--green); }
+  .expert p { color: var(--dim); font-size: 14px; line-height: 1.6; }
+  .expert .tool { font-size: 14px; gap: 10px; margin: 0; }
+  .expert .tool + .tool { margin-top: 0; }
+  .expert .tool i { width: 10px; height: 10px; }
+  .expert .said { color: #a8a8a8; font-size: 14px; line-height: 1.6; text-align: left; white-space: pre-wrap; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .expert .said.open { display: block; }
+
+  /* La conversación pasa por detrás del dithering y se desvanece antes de llegar a él */
+  #chat { height: 100%; overflow-y: auto; scrollbar-width: none; padding: 168px 32px calc(var(--band) + 16vh);
+    mask-image: linear-gradient(to bottom, transparent 110px, #000 156px, #000 calc(100% - var(--band) - 10vh), transparent calc(100% - var(--band) + 4vh)); }
+  #chat > * { max-width: 780px; margin: 0 auto; }
+  #chat > * + * { margin-top: 56px; }
+  .turn > * + * { margin-top: 20px; }
+
+  h1, h2 { font: 400 26px/1.3 'Geist Pixel', monospace; text-wrap: balance; }
+  h1 { color: var(--dim); font-size: clamp(26px, 3.6vw, 40px); }
+  h1 code { font: inherit; color: var(--fg); }
+  .link { font: 22px/1 'Geist Pixel', monospace; color: var(--green); text-underline-offset: 8px; }
+
+  .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .text strong { font-weight: 600; color: #fff; }
+  .text code { color: var(--green); }
+  .error { color: var(--red); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; }
+
+  .tool { display: flex; align-items: center; gap: 14px; font: 18px/1 'Geist Pixel', monospace; color: var(--dim); }
+  .tool i { width: 16px; height: 16px; color: var(--green); background: var(--dither); animation: shift .35s steps(2) infinite; }
+  .tool.ok { color: var(--green); }
+  .tool.ok i { background: currentColor; animation: none; }
+  .tool.ko { color: var(--red); }
+  .tool.ko i { color: var(--red); animation: none; }
+  .tool + .tool { margin-top: 12px; }
+  @keyframes shift { to { background-position: 4px 0; } }
+
+  .cursor { display: inline-block; width: .6em; height: 1.1em; vertical-align: text-bottom; background: var(--green); animation: blink 1s steps(2) infinite; }
+  @keyframes blink { to { opacity: 0; } }
+
+  /* El loop por dentro: resumen en una línea, traza al pulsar */
+  .loop { font-size: 13px; color: var(--dim); }
+  .loop button:hover { color: var(--fg); }
+  .loop div { display: grid; grid-template-columns: 120px 1fr; margin-top: 2px; }
+  .loop div:first-of-type { margin-top: 12px; }
+  .loop .assistant b { color: var(--green); }
+  .loop b { font-weight: 400; color: var(--fg); }
+
+  canvas { position: fixed; inset: auto 0 0; width: 100%; height: var(--band); image-rendering: pixelated; pointer-events: none; z-index: 1; }
+
+  form { position: fixed; inset: auto 0 7vh; z-index: 2; width: min(780px, 100% - 64px); margin: 0 auto; display: flex; align-items: center; gap: 14px;
+    padding: 16px 20px; background: var(--bg); border: 1px solid var(--line); }
+  form:focus-within { border-color: var(--green); }
+  form span { font: 20px/1 'Geist Pixel', monospace; color: var(--green); }
+  input { flex: 1; font: inherit; color: var(--fg); background: none; border: 0; outline: 0; caret-color: var(--green); }
+  input::placeholder { color: var(--dim); }
+  form:has(:disabled) { opacity: .4; }
+
+  @media (prefers-reduced-motion: reduce) { .tool i, .cursor, .who::after { animation: none; } }
+</style>
+</head>
+<body>
+<nav><a href="/">agent.ts</a><a href="/solution">agent.solution.ts</a></nav>
+<a id="logout" href="/logout" hidden>Desconectar COROS</a>
+<ol id="steps"></ol>
+<div id="coach"><span class="who"><img src="/img/entrenadora.png" alt=""></span>Entrenadora</div>
+<main id="chat"></main>
+<canvas id="dither"></canvas>
+<form id="ask"><span>›</span><input id="prompt" autocomplete="off" autofocus></form>
+
+<script type="module">
+// Los agentes a los que la entrenadora puede consultar: su tool se pinta con retrato
+const EXPERTS = { nutricionista: 'Nutricionista', fisio: 'Fisio' }
+const SIN_COROS = 'No hay sesión de COROS'
+
+const $ = (id) => document.getElementById(id)
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+const md = (s) =>
+  esc(s)
+    .replace(/^#+\s+(.*)$/gm, '<strong>$1</strong>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+
+const file = document.querySelector(`nav a[href="${location.pathname}"]`)
+file.classList.add('on')
+
+const STEPS = { agente: 'Agente', tool: 'Tool propia', mcp: 'MCP de COROS', expertos: 'Expertos', memoria: 'Memoria' }
+let steps = {}
+
+// Solo se repinta cuando se recarga tu fichero; lo que acabas de completar parpadea en dithering
+function renderSteps(next) {
+  $('steps').innerHTML = Object.entries(STEPS)
+    .map(([id, name]) => `<li class="${next[id] ? 'done' : ''} ${next[id] && !steps[id] ? 'new' : ''}"><i></i>${name}</li>`)
+    .join('')
+  steps = next
+}
+
+// Estado: si tu fichero exporta la entrenadora y la conversación con ella
+let ready = false, turns = [], crash = '', coros = true
+const running = () => Boolean(turns.at(-1)?.running)
+
+const tool = (b) => `<div class="tool ${b.state}"><i></i>${esc(b.name)}</div>`
+
+// Una consulta a otro agente: su retrato, lo que le pregunta la entrenadora, sus tools y lo que contesta
+function expert(b, i, n) {
+  const said = b.text.trim() && `<button class="said ${b.open ? 'open' : ''}" data-turn="${i}" data-block="${n}">${md(b.text.trim())}</button>`
+  return `<div class="expert ${b.state}">
+    <span class="who ${b.state ? '' : 'busy'}"><img src="/img/${b.name}.png" alt=""></span>
+    <div>
+      <h3>${EXPERTS[b.name]}</h3>
+      ${b.input ? `<p>${esc(b.input)}</p>` : ''}
+      ${b.tools.map(tool).join('')}
+      ${said || ''}
+    </div>
+  </div>`
+}
+
+function turn(t, i) {
+  let html = t.blocks
+    .map((b, n) => (b.type === 'text' ? `<div class="text">${md(b.text.trim())}</div>` : EXPERTS[b.name] ? expert(b, i, n) : tool(b)))
+    .join('')
+  if (t.running) html = t.blocks.at(-1)?.type === 'text' ? html.replace(/<\/div>$/, ' <span class="cursor"></span></div>') : html + '<div><span class="cursor"></span></div>'
+
+  if (t.error) html += t.error.includes(SIN_COROS) ? '<a class="link" href="/login">Conectar COROS</a>' : `<div class="error">${esc(t.error)}</div>`
+
+  if (t.loop) {
+    const vueltas = t.loop.trace.filter((m) => m.role === 'assistant').length
+    const tools = t.blocks.filter((b) => b.type === 'tool').length
+    const trace = t.open ? t.loop.trace.map((m) => `<div class="${m.role}"><span>${m.role}</span><b>${m.blocks.join(', ')}</b></div>`).join('') : ''
+    html += `<div class="loop"><button data-turn="${i}">${vueltas} ${vueltas === 1 ? 'vuelta' : 'vueltas'} · ${tools} ${tools === 1 ? 'tool' : 'tools'} · ${esc(t.loop.stopReason)}</button>${trace}</div>`
+  }
+  return `<section class="turn"><h2>${esc(t.prompt)}</h2>${html}</section>`
+}
+
+function render() {
+  const chat = $('chat')
+  const pinned = chat.scrollTop + chat.clientHeight >= chat.scrollHeight - 80
+
+  let html = turns.map(turn).join('')
+  if (crash.trim()) html += `<pre class="error">${esc(crash.trim())}</pre>`
+  else if (!ready) html = `<h1>Exporta <code>entrenadora</code> en src/${file.textContent}</h1>`
+  if (!coros && !html.includes('/login')) html += '<p><a class="link" href="/login">Conectar COROS</a></p>'
+  chat.innerHTML = html
+
+  $('coach').hidden = !ready
+  $('coach').firstElementChild.classList.toggle('busy', running())
+  $('prompt').disabled = !ready || running()
+  $('prompt').placeholder = ready ? 'Pregunta a tu entrenadora' : ''
+  $('logout').hidden = !coros
+  if (!$('prompt').disabled) $('prompt').focus()
+  if (pinned) chat.scrollTop = chat.scrollHeight
+  icon()
+}
+
+function onEvent(e) {
+  const t = turns.at(-1)
+  // Lo que viene de un experto consultado va dentro de su bloque, no al hilo de la entrenadora
+  const sub = e.by && t?.blocks.findLast((b) => b.name === e.by && !b.state)
+
+  if (e.type === 'reset') { turns = []; ready = false; crash = ''; coros = e.coros }
+  if (e.type === 'ready') { ready = e.ok; renderSteps(e.steps) }
+  if (e.type === 'crash') crash += e.text
+  if (e.type === 'ask') turns.push({ prompt: e.prompt, blocks: [], running: true })
+  if (e.type === 'text') {
+    if (sub) sub.text += e.text
+    else if (e.by) return
+    else if (t.blocks.at(-1)?.type === 'text') t.blocks.at(-1).text += e.text
+    else t.blocks.push({ type: 'text', text: e.text })
+  }
+  if (e.type === 'tool') (sub ? sub.tools : t.blocks).push({ type: 'tool', id: e.id, name: e.name, input: e.input, state: '', tools: [], text: '' })
+  if (e.type === 'toolEnd') {
+    const b = (sub ? sub.tools : t.blocks).find((b) => b.id === e.id)
+    if (b) b.state = e.ok ? 'ok' : 'ko'
+  }
+  if (e.type === 'done') { t.running = false; t.loop = e }
+  if (e.type === 'error') { t.running = false; t.error = e.text }
+  render()
+}
+
+// La página decide qué fichero se carga: / el tuyo, /solution el resuelto
+await fetch('/page?path=' + location.pathname, { method: 'POST' })
+new EventSource('/events').onmessage = ({ data }) => onEvent(JSON.parse(data))
+
+$('ask').addEventListener('submit', (e) => {
+  e.preventDefault()
+  const prompt = $('prompt').value.trim()
+  if (!prompt || $('prompt').disabled) return
+  $('prompt').value = ''
+  fetch('/ask', { method: 'POST', body: JSON.stringify({ prompt }) })
+})
+
+// Pulsar el resumen del loop abre la traza; pulsar lo que dice un experto lo despliega entero
+addEventListener('click', (e) => {
+  const { turn: i, block: n } = e.target.closest('[data-turn]')?.dataset ?? {}
+  if (!i) return
+  const target = n ? turns[i].blocks[n] : turns[i]
+  target.open = !target.open
+  render()
+})
+
+// Dithering: un campo de ondas pasado por una matriz de Bayer 8×8. Se mueve mientras algún agente trabaja.
+const canvas = $('dither')
+const ctx = canvas.getContext('2d')
+const CELL = 4
+const BAYER = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22,
+  3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21]
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+let energy = 0, t = 0, prev = 0, drawn = -1
+
+function resize() {
+  canvas.width = Math.ceil(canvas.clientWidth / CELL)
+  canvas.height = Math.ceil(canvas.clientHeight / CELL)
+  drawn = -1
+}
+
+function frame(now) {
+  requestAnimationFrame(frame)
+  if (now - prev < 50) return
+  const dt = (now - prev) / 1000
+  prev = now
+
+  const goal = running() ? 1 : 0
+  energy += (goal - energy) * Math.min(1, dt * 3)
+  if (Math.abs(goal - energy) < 0.005) energy = goal
+  if (!still) t += dt * energy
+  const key = t + energy * 1000
+  if (key === drawn) return
+  drawn = key
+
+  const { width: w, height: h } = canvas
+  const img = ctx.createImageData(w, h)
+  const r = 58 * (1 - energy), g = 58 + (204 - 58) * energy, b = 58 + (96 - 58) * energy
+
+  for (let y = 0; y < h; y++) {
+    const depth = Math.pow(y / h, 1.8)
+    for (let x = 0; x < w; x++) {
+      const wave = Math.sin(x * 0.045 + t * 1.3) + Math.sin(x * 0.019 - t * 0.7 + y * 0.06) + Math.sin((x + y) * 0.03 + t)
+      const v = depth * (0.62 + 0.38 * (wave / 3)) * (0.5 + 0.3 * energy)
+      if (v * 64 > BAYER[(y & 7) * 8 + (x & 7)] + 0.5) {
+        const i = (y * w + x) * 4
+        img.data[i] = r; img.data[i + 1] = g; img.data[i + 2] = b; img.data[i + 3] = 255
+      }
+    }
+  }
+  ctx.putImageData(img, 0, 0)
+}
+
+// Favicon: el mismo dithering en 8×8, verde mientras algún agente trabaja y gris cuando paran
+let iconColor
+function icon() {
+  const color = running() ? '#00cc60' : '#6f6f6f'
+  if (color === iconColor) return
+  iconColor = color
+  let d = ''
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) if ((y + 1) * 8 > BAYER[y * 8 + x]) d += `M${x} ${y}h1v1h-1z`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 10 10"><rect x="-1" y="-1" width="10" height="10" rx="2" fill="#0a0a0a"/><path d="${d}" fill="${color}"/></svg>`
+  $('icon').href = 'data:image/svg+xml,' + encodeURIComponent(svg)
+}
+
+addEventListener('resize', resize)
+resize()
+renderSteps({})
+render()
+requestAnimationFrame(frame)
+</script>
+</body>
+</html>

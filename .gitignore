@@ -1,0 +1,17 @@
+# Dependencias
+node_modules
+
+# Secretos: nunca se suben
+.env
+.env.*
+!.env.example
+.coros-auth.json
+
+# Memoria de los agentes (.strands/memory) y de Claude Code
+.strands
+.claude
+
+# Sistema y temporales
+.DS_Store
+generated-images
+*.log
