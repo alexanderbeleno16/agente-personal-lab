@@ -6,6 +6,8 @@ node_modules
 .env.*
 !.env.example
 .coros-auth.json
+.agent-settings.json
+.agent-settings.json.*.tmp
 
 # Memoria de los agentes (.strands/memory) y de Claude Code
 .strands
@@ -15,3 +17,32 @@ node_modules
 .DS_Store
 generated-images
 *.log
+
+# Personal AI - Private runtime data
+.env
+.env.*
+!.env.example
+.agent-settings.json
+.coros-auth.json
+.strands/
+node_modules/
+
+# Databases and sessions
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Logs and backups
+*.log
+logs/
+backups/
+
+# Local AI models
+*.gguf
+
+# Private keys
+*.pem
+*.key

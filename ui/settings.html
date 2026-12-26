@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#090b0a">
+<title>Ajustes · Personal AI</title>
+<link rel="icon" type="image/svg+xml" href="/assets/img/brand/favicon.svg">
+<link rel="stylesheet" href="/assets/css/tokens.css">
+<link rel="stylesheet" href="/assets/css/settings.css">
+</head>
+<body>
+<main class="settings-shell">
+  <nav class="topnav" aria-label="Navegación de ajustes">
+    <a class="back-link" href="/">← Volver al chat</a>
+    <div class="topnav-actions">
+      <a class="nav-link" href="#mcp">Servidores MCP ↓</a>
+      <form method="post" action="/auth/logout">
+        <button class="logout-button" type="submit">Cerrar sesión</button>
+      </form>
+    </div>
+  </nav>
+
+  <header class="page-head">
+    <div class="brand-row">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="eyebrow">Personal AI / Configuración</span>
+    </div>
+    <h1>Ajustes personales</h1>
+    <p class="muted">Configura los servidores, las herramientas y las instrucciones de tu agente. Estos ajustes no cambian la solución ni COROS.</p>
+  </header>
+
+  <noscript><p class="empty">Activa JavaScript para editar los ajustes.</p></noscript>
+
+  <form id="settings">
+    <fieldset id="editor" disabled aria-label="Ajustes del agente">
+      <section id="mcp" class="card" aria-labelledby="mcp-title">
+        <div class="bar">
+          <h2 id="mcp-title">Servidores MCP</h2>
+          <button type="button" id="add-server">+ Añadir servidor</button>
+        </div>
+        <p class="muted">Usa una URL Streamable HTTP de un origen HTTPS autorizado, sin credenciales, parámetros ni fragmentos. No incluyas secretos.</p>
+        <details>
+          <summary>Orígenes autorizados</summary>
+          <p id="origins" class="muted">Consultando los orígenes…</p>
+        </details>
+        <div id="servers" class="stack"></div>
+        <p class="muted">Si cambias un identificador, se conservan sus asignaciones. Si eliminas un servidor, también se eliminan sus asignaciones.</p>
+      </section>
+
+      <section id="principal" class="card" aria-labelledby="main-title">
+        <h2 id="main-title">Agente principal</h2>
+        <label>Instrucciones<textarea id="prompt" rows="4" maxlength="8000" required></textarea></label>
+        <p class="muted" id="assignment-help">Escribe los nombres exactos de las herramientas separados por comas. Deja el campo vacío para no asignar ninguna herramienta de ese servidor.</p>
+        <div id="main-tools" class="stack"></div>
+      </section>
+
+      <section class="card" aria-labelledby="subagent-title">
+        <div class="bar">
+          <h2 id="subagent-title">Subagentes</h2>
+          <button type="button" id="add-agent">+ Añadir subagente</button>
+        </div>
+        <p class="muted">Cada subagente tiene sus propias instrucciones y herramientas MCP.</p>
+        <div id="subagents" class="stack"></div>
+      </section>
+    </fieldset>
+
+    <footer class="save-bar">
+      <div>
+        <p id="status" role="status">Cargando ajustes…</p>
+        <p class="muted">Al guardar se inicia una conversación nueva en el chat principal.</p>
+      </div>
+      <button class="primary" id="save" type="submit" disabled>Guardar ajustes</button>
+    </footer>
+  </form>
+</main>
+<script type="module" src="/assets/js/settings.js"></script>
+</body>
+</html>

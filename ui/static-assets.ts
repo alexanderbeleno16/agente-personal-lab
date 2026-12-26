@@ -1,0 +1,69 @@
+// Lista blanca de recursos estáticos de la nueva shell. Evita traversal y deja
+// explícito qué ficheros pueden servirse tras autenticar la sesión.
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+
+type AssetDefinition = { path: string; contentType: string }
+
+const DEFINITIONS: readonly AssetDefinition[] = [
+  { path: '/assets/css/base.css', contentType: 'text/css; charset=utf-8' },
+  { path: '/assets/css/chat.css', contentType: 'text/css; charset=utf-8' },
+  { path: '/assets/css/components.css', contentType: 'text/css; charset=utf-8' },
+  { path: '/assets/css/layout.css', contentType: 'text/css; charset=utf-8' },
+  { path: '/assets/css/settings.css', contentType: 'text/css; charset=utf-8' },
+  { path: '/assets/css/tokens.css', contentType: 'text/css; charset=utf-8' },
+  { path: '/assets/img/brand/favicon.svg', contentType: 'image/svg+xml' },
+  { path: '/assets/js/core/api.js', contentType: 'text/javascript; charset=utf-8' },
+  { path: '/assets/js/core/dom.js', contentType: 'text/javascript; charset=utf-8' },
+  { path: '/assets/js/core/sse.js', contentType: 'text/javascript; charset=utf-8' },
+  { path: '/assets/js/core/store.js', contentType: 'text/javascript; charset=utf-8' },
+  { path: '/assets/js/features/chat/activity.js', contentType: 'text/javascript; charset=utf-8' },
+  { path: '/assets/js/features/chat/chat.js', contentType: 'text/javascript; charset=utf-8' },
+  { path: '/assets/js/features/chat/message.js', contentType: 'text/javascript; charset=utf-8' },
+  { path: '/assets/js/features/chat/stream.js', contentType: 'text/javascript; charset=utf-8' },
+  { path: '/assets/js/features/composer/composer.js', contentType: 'text/javascript; charset=utf-8' },
+  { path: '/assets/js/features/shell/header.js', contentType: 'text/javascript; charset=utf-8' },
+  { path: '/assets/js/features/shell/sidebar.js', contentType: 'text/javascript; charset=utf-8' },
+  { path: '/assets/js/features/welcome/welcome.js', contentType: 'text/javascript; charset=utf-8' },
+  { path: '/assets/js/main.js', contentType: 'text/javascript; charset=utf-8' },
+  { path: '/assets/js/settings.js', contentType: 'text/javascript; charset=utf-8' },
+  { path: '/assets/js/ui/clipboard.js', contentType: 'text/javascript; charset=utf-8' },
+  { path: '/assets/js/ui/focus.js', contentType: 'text/javascript; charset=utf-8' },
+  { path: '/assets/js/ui/icons.js', contentType: 'text/javascript; charset=utf-8' },
+  { path: '/assets/js/ui/markdown.js', contentType: 'text/javascript; charset=utf-8' },
+  { path: '/assets/js/ui/scroll.js', contentType: 'text/javascript; charset=utf-8' },
+  { path: '/assets/js/ui/toast.js', contentType: 'text/javascript; charset=utf-8' },
+]
+
+export type StaticAsset = {
+  path: string
+  contentType: string
+  content: Buffer
+  etag: string
+  cacheControl: string
+}
+
+export const ASSET_PATHS = Object.freeze(DEFINITIONS.map(({ path }) => path))
+
+export function loadStaticAssets(assetRoot: URL = new URL('./assets/', import.meta.url)): Map<string, StaticAsset> {
+  const assets = new Map<string, StaticAsset>()
+  for (const definition of DEFINITIONS) {
+    const relative = definition.path.replace(/^\/assets\//, '')
+    const content = readFileSync(new URL(relative, assetRoot))
+    const digest = createHash('sha256').update(content).digest('base64url').slice(0, 22)
+    assets.set(definition.path, {
+      ...definition,
+      content,
+      etag: `"${digest}"`,
+      // Privado por sesión y revalidado siempre contra el ETag: nunca mezcla versiones sin caché compartida.
+      cacheControl: 'private, no-cache',
+    })
+  }
+  return assets
+}
+
+export function etagMatches(header: string | string[] | undefined, etag: string) {
+  if (!header) return false
+  const value = Array.isArray(header) ? header.join(',') : header
+  return value.split(',').some((candidate) => candidate.trim() === etag || candidate.trim() === '*')
+}

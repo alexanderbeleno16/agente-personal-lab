@@ -2,7 +2,12 @@
   "name": "strands-desde-cero",
   "scripts": {
     "dev": "node ui/server.ts",
-    "reset": "node ui/reset.ts"
+    "dev:lan": "HOST=0.0.0.0 node ui/server.ts",
+    "reset": "node ui/reset.ts",
+    "auth:init": "node src/auth/cli.ts init",
+    "auth:reset": "node src/auth/cli.ts reset",
+    "auth:backup": "node src/auth/cli.ts backup",
+    "test": "node --test ui/*.test.ts"
   },
   "type": "module",
   "dependencies": {

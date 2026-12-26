@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#090b0a">
+<title>Iniciar sesión · Personal AI</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #090b0a;
+    --panel: #101411;
+    --panel-soft: #0c100d;
+    --line: #26302a;
+    --line-strong: #39483e;
+    --fg: #eef2ef;
+    --muted: #9aa79f;
+    --green: #35d07f;
+    --green-ink: #04140a;
+    --error: #ff9c9c;
+    --error-bg: #2a1515;
+    --radius: 16px;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: grid;
+    place-items: center;
+    padding: max(1.25rem, env(safe-area-inset-top)) 1.25rem max(1.25rem, env(safe-area-inset-bottom));
+    color: var(--fg);
+    background:
+      radial-gradient(ellipse 70% 55% at 50% 0%, rgba(53, 208, 127, 0.12), transparent 70%),
+      var(--bg);
+    font: 16px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { width: min(100%, 25rem); }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    margin: 0 0 1.4rem;
+    font-weight: 650;
+    letter-spacing: 0.01em;
+  }
+  .mark {
+    width: 2rem;
+    height: 2rem;
+    flex: none;
+    border-radius: 0.6rem;
+    background: linear-gradient(145deg, #4be595, var(--green) 55%, #1b8f55);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08) inset, 0 8px 24px rgba(53, 208, 127, 0.18);
+    position: relative;
+  }
+  .mark::after {
+    content: "";
+    position: absolute;
+    inset: 0.55rem;
+    border-radius: 50%;
+    border: 2px solid rgba(4, 20, 10, 0.72);
+    border-right-color: transparent;
+    transform: rotate(-35deg);
+  }
+  .brand-name { font-size: 1.05rem; }
+  .card {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent 40%), var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: clamp(1.35rem, 5vw, 2rem);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.45);
+  }
+  h1 { margin: 0 0 0.35rem; font-size: clamp(1.5rem, 5vw, 1.85rem); line-height: 1.2; font-weight: 650; letter-spacing: -0.015em; }
+  .subtitle { margin: 0 0 1.5rem; color: var(--muted); font-size: 0.95rem; }
+  form { display: grid; gap: 1rem; }
+  .field { display: grid; gap: 0.4rem; }
+  label { font-size: 0.87rem; font-weight: 550; color: #d7dfda; }
+  input[type="text"], input[type="password"] {
+    width: 100%;
+    min-height: 48px;
+    padding: 0.7rem 0.85rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 0.7rem;
+    background: var(--panel-soft);
+    color: var(--fg);
+    font: inherit;
+    font-size: 16px;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  input[type="text"]:focus, input[type="password"]:focus {
+    border-color: var(--green);
+    box-shadow: 0 0 0 3px rgba(53, 208, 127, 0.16);
+  }
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--fg);
+    -webkit-box-shadow: 0 0 0 1000px var(--panel-soft) inset;
+    caret-color: var(--fg);
+  }
+  .password-wrap { position: relative; }
+  .password-wrap input { padding-right: 5.4rem; }
+  .toggle {
+    position: absolute;
+    top: 50%;
+    right: 0.35rem;
+    transform: translateY(-50%);
+    min-height: 40px;
+    padding: 0 0.7rem;
+    border: 0;
+    border-radius: 0.5rem;
+    background: transparent;
+    color: #b9c7be;
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .toggle:hover { color: var(--fg); background: rgba(255, 255, 255, 0.06); }
+  .remember {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 44px;
+    color: #cfd8d2;
+    font-size: 0.92rem;
+    font-weight: 450;
+    cursor: pointer;
+  }
+  .remember input {
+    width: 1.15rem;
+    height: 1.15rem;
+    margin: 0;
+    accent-color: var(--green);
+    flex: none;
+  }
+  .submit {
+    width: 100%;
+    min-height: 48px;
+    margin-top: 0.15rem;
+    border: 0;
+    border-radius: 0.7rem;
+    background: var(--green);
+    color: var(--green-ink);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+    transition: filter 0.15s ease, transform 0.1s ease;
+  }
+  .submit:hover:not(:disabled) { filter: brightness(1.06); }
+  .submit:active:not(:disabled) { transform: translateY(1px); }
+  .submit:disabled { cursor: progress; opacity: 0.7; }
+  .error {
+    margin: 0 0 1rem;
+    padding: 0.7rem 0.85rem;
+    border: 1px solid rgba(255, 156, 156, 0.35);
+    border-radius: 0.65rem;
+    background: var(--error-bg);
+    color: var(--error);
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+  }
+  .error[hidden] { display: none; }
+  :focus-visible { outline: 2px solid var(--green); outline-offset: 3px; border-radius: 0.45rem; }
+  .footnote { margin: 1.1rem 0 0; color: var(--muted); font-size: 0.8rem; text-align: center; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">
+    <span class="mark" aria-hidden="true"></span>
+    <span class="brand-name">Personal AI</span>
+  </div>
+  <section class="card" aria-labelledby="login-title">
+    <h1 id="login-title">Iniciar sesión</h1>
+    <p class="subtitle">Acceso privado a tu asistente personal.</p>
+    <p id="error" class="error" role="alert"{{ERROR_ATTR}}>{{ERROR}}</p>
+    <form id="login-form" method="post" action="/auth/login">
+      <input type="hidden" name="next" value="{{NEXT}}">
+      <div class="field">
+        <label for="username">Usuario</label>
+        <input id="username" name="username" type="text" value="{{USERNAME}}" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required autofocus>
+      </div>
+      <div class="field">
+        <label for="password">Contraseña</label>
+        <div class="password-wrap">
+          <input id="password" name="password" type="password" autocomplete="current-password" required>
+          <button id="toggle-password" class="toggle" type="button" aria-controls="password" aria-pressed="false" aria-label="Mostrar contraseña">Mostrar</button>
+        </div>
+      </div>
+      <label class="remember" for="remember">
+        <input id="remember" name="remember" type="checkbox" value="1">
+        <span>Mantener sesión iniciada</span>
+      </label>
+      <button id="submit" class="submit" type="submit">Iniciar sesión</button>
+    </form>
+  </section>
+  <p class="footnote">Personal AI · acceso local protegido</p>
+</main>
+<script>
+  (() => {
+    const form = document.getElementById('login-form')
+    const password = document.getElementById('password')
+    const toggle = document.getElementById('toggle-password')
+    const submit = document.getElementById('submit')
+    if (!form || !password || !toggle || !submit) return
+
+    toggle.addEventListener('click', () => {
+      const show = password.type === 'password'
+      password.type = show ? 'text' : 'password'
+      toggle.textContent = show ? 'Ocultar' : 'Mostrar'
+      toggle.setAttribute('aria-pressed', String(show))
+      toggle.setAttribute('aria-label', show ? 'Ocultar contraseña' : 'Mostrar contraseña')
+      password.focus()
+    })
+
+    form.addEventListener('submit', () => {
+      submit.disabled = true
+      submit.textContent = 'Iniciando sesión…'
+      form.setAttribute('aria-busy', 'true')
+    })
+  })()
+</script>
+</body>
+</html>
