@@ -1,222 +1,588 @@
-<div align="center">
+# Personal AI
 
-<img src=".github/banner.jpg" alt="La entrenadora, la fisio y el nutricionista corriendo en una pista, conectados por hilos verdes" width="100%">
+Personal AI es un proyecto en evolución hacia una plataforma autohospedada de
+agentes de inteligencia artificial personalizables (*Agent Harness*). Busca
+ofrecer una interfaz web para conversar con modelos locales y, progresivamente,
+administrar agentes, herramientas, memoria y conversaciones sin depender de un
+servicio de inferencia de pago.
 
-# Strands Agents desde cero
+El proyecto está orientado a equipos con recursos limitados, incluido Android
+con Termux. Cada cuenta tiene conversaciones privadas que se conservan entre
+sesiones y reinicios del servidor.
 
-**Tu propia entrenadora de running con IA, en TypeScript, conectada a tu reloj COROS.**
+## Estado y características
 
-[![Strands Agents](https://img.shields.io/badge/Strands_Agents-SDK-22c55e?style=for-the-badge)](https://strandsagents.com)
-[![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
-[![Node.js](https://img.shields.io/badge/Node.js-24+-5FA04E?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org)
-[![MCP](https://img.shields.io/badge/MCP-COROS-111111?style=for-the-badge)](https://modelcontextprotocol.io)
+### Disponibles en el código actual
 
-</div>
+- Chat web adaptable con respuestas por streaming, Markdown, bloques de código,
+  copia y visualización de actividad de herramientas y subagentes.
+- Historial por cuenta con búsqueda, archivo y ramas para editar o regenerar
+  mensajes. Las respuestas en curso se pueden detener y volver a ver tras
+  reconectar.
+- Proveedores y modelos configurables: llama.cpp, compatible con OpenAI y
+  Ollama, con prueba de conexión, descubrimiento, alta manual, selección
+  predeterminada y selección por conversación desde el compositor.
+- Cada respuesta guarda la metadata real del proveedor, modelo, parámetros,
+  uso de tokens, contexto, latencia y motivo de finalización, y la conserva
+  aunque después se elimine el proveedor o el modelo.
+- Autenticación local con un administrador, sesiones persistentes en SQLite y
+  protección de rutas y recursos.
+- Administración integrada de instrucciones del orquestador, subagentes y
+  asignaciones de herramientas. Incluye una biblioteca dinámica del MCP Registry y un editor
+  de endpoints personalizados.
+- Acceso LAN configurable y documentación de un servicio independiente runit
+  para Termux.
 
-## Personal chat and settings
+Estas capacidades están implementadas, pero la compatibilidad y el rendimiento
+deben comprobarse en cada dispositivo y despliegue. La nueva interfaz continúa
+en desarrollo.
 
-Open `http://localhost:4321/` for personal chat and `/settings` to edit the main
-prompt, subagents, and their tool assignments. Personal chat uses the local
-llama-server at `127.0.0.1:8080/v1`, with no MCP endpoints or COROS dependency
-by default. Saving settings starts a fresh personal conversation.
+### En evolución
 
-The web server listens only on `127.0.0.1:4321` by default (`HOST=127.0.0.1`).
-To allow other devices on the same local network, start it with `pnpm dev:lan`
-(equivalent to `HOST=0.0.0.0 pnpm dev`) and open
-`http://<Moto-G54-LAN-IP>:4321/` from those devices. Private IPv4 hosts are
-accepted dynamically, so a new DHCP address needs no code change. Extra exact
-hostnames (including port, e.g. `moto.local:4321`) can be listed in the
-comma-separated `ALLOWED_HOSTS` variable. POST requests still require an exact
-same-origin `Origin`. `llama-server` stays on `127.0.0.1:8080/v1` and is called
-only by the backend. Web routes, settings, APIs, SSE and static UI assets
-require a local session, but the LAN transport is still unencrypted HTTP: only
-use LAN mode on a trusted network. COROS OAuth still requires `localhost:4321`
-for its callback.
+La inferencia en navegador (WebGPU/WASM), Hugging Face, los modelos por agente,
+la compactación de contexto, la memoria del asistente y la continuidad de tareas
+largas siguen en la [hoja de ruta](#hoja-de-ruta).
 
-La interfaz de chat (`/`) y ajustes (`/settings`) es la shell «Personal AI»:
-HTML semántico, CSS modular y módulos ES nativos servidos bajo `/assets/*`, sin
-framework ni bundler. Las páginas no llevan estilos ni scripts inline y se
-sirven con CSP estricta (`script-src 'self'`, `style-src 'self'`,
-`frame-ancestors 'none'`); los assets exigen sesión y se revalidan con `ETag`
-(`Cache-Control: private, no-cache`) mientras el HTML usa `Cache-Control: no-store`.
-La pantalla de login conserva su plantilla y autoriza su único CSS/JS inline
-mediante hashes SHA-256 en la CSP.
+## Filosofía
 
-## Autenticación local (Personal AI)
+- **Local primero:** la configuración principal llama a un servidor de
+  inferencia en loopback; no requiere un proveedor de pago.
+- **Privacidad y control:** el usuario administra el despliegue y sus datos.
+  Autohospedado no significa automáticamente aislado: MCP puede enviar datos a
+  servidores externos y HTTP LAN no cifra el tráfico.
+- **Personalización y extensibilidad:** instrucciones, subagentes y herramientas
+  configurables son una base para una plataforma más general.
+- **Eficiencia:** se priorizan componentes ligeros y ventanas de contexto
+  pequeñas, sin asumir que todos los modelos funcionarán en cualquier teléfono.
+- **Seguridad:** la comodidad de acceso no debe eliminar autenticación, controles
+  de origen ni protección del servidor de inferencia.
 
-La aplicación exige iniciar sesión antes de mostrar el chat, los ajustes, las
-API, las conexiones SSE y los recursos estáticos. No hay registro público ni
-usuarios por defecto: el administrador inicial se crea una sola vez desde una
-terminal interactiva:
-
-```bash
-pnpm auth:init       # pide usuario, nombre visible y contraseña oculta
-pnpm auth:reset      # restablece la contraseña y revoca todas las sesiones
-pnpm auth:backup /ruta/fuera/del/repo/app.sqlite3
-```
-
-- La base SQLite se guarda fuera del repositorio en
-  `~/.local/share/strands-sdk/app.sqlite3` (configurable con `STRANDS_DB_PATH`),
-  con permisos `0600`/`0700`, migraciones versionadas y WAL.
-- Las contraseñas se almacenan con `scrypt` asíncrono, salt individual y formato
-  versionado. Las sesiones usan tokens opacos aleatorios: en SQLite solo se
-  guarda su hash SHA-256 y la cookie es `HttpOnly`, `SameSite=Lax` y `Secure`
-  por defecto.
-- Sesión normal: máximo 24 h. «Recordarme»: máximo 30 días. Ambos son máximos
-  absolutos; cerrar sesión o restablecer la contraseña revoca las sesiones y
-  cierra sus conexiones SSE.
-- Las cookies `Secure` requieren HTTPS. Para el HTTP LAN provisional hay que
-  desactivarlo explícitamente con `AUTH_COOKIE_SECURE=false` (por ejemplo,
-  `AUTH_COOKIE_SECURE=false pnpm dev:lan` o esa línea en `.env`). El servidor
-  avisa de ello al arrancar. Sin esa configuración explícita, el login sobre
-  HTTP plano no conservará la cookie en el navegador.
-- No se usa `localStorage`, `sessionStorage` ni JWT para autenticar, guardar
-  conversaciones o conservar datos del asistente. La única preferencia local es
-  el estado plegado de la barra lateral en `localStorage` (`personal-ai.sidebar-collapsed`),
-  con degradación silenciosa si el navegador lo bloquea. Las rutas COROS `/login`,
-  `/callback` y `/logout` siguen separadas de las de la aplicación
-  (`/auth/login`, `/auth/logout`, `/auth/session`).
-- Si la base, las migraciones o el administrador no son válidos, el servidor no
-  abre el puerto `4321` (`fail-closed`).
-- Reversión de datos: detén el servicio, conserva la base actual y copia el
-  respaldo en `~/.local/share/strands-sdk/app.sqlite3` con permisos `0600`;
-  elimina los archivos `-wal`/`-shm` antiguos solo con el servicio detenido.
-  No hay endpoints HTTP de respaldo, restauración ni administración de usuarios.
-
-To opt in to a generic MCP server, add its exact HTTPS origin (no path or
-trailing slash) to the comma-separated `MCP_TRUSTED_ORIGINS` in `.env` and restart
-the web server. Then add its Streamable HTTP endpoint URL in Settings and assign
-exact tool names to the main agent or an individual subagent. Unassigned
-endpoints are not used. Only trust origins you control or have vetted: assigned
-tools may receive conversation-derived arguments and perform remote actions.
-Generic MCP has no credential fields, OAuth, redirects, or command transport.
-Do not put secrets in prompts or URLs. Settings are stored in the ignored
-`.agent-settings.json` file.
-
-`/solution` remains the separate COROS experience; use the `localhost` address
-for its OAuth callback. The two pages share one worker, so opening either chat
-makes the other inactive. `pnpm reset` borra la memoria local, pero `POST /reset`
-ya requiere una sesión iniciada (cookie de sesión y `Origin` exacto); para
-empezar una conversación nueva con sesión abierta, guarda los ajustes o haz
-`POST /reset` autenticado desde la propia interfaz.
-
----
-
-Código del vídeo en el que monto, paso a paso, un agente con el [SDK de Strands Agents](https://strandsagents.com) que:
-
-- 🧠 Habla con **GPT-6-Luna** de OpenAI.
-- 🛠️ Usa una **tool propia** para calcular ritmos sin inventarse las cuentas.
-- ⌚ Lee tus **entrenos reales de COROS** a través de su servidor **MCP**.
-- 🤝 Consulta a **otros agentes** (nutricionista y fisio) como si fueran tools.
-- 📅 **Crea entrenos** en tu calendario de COROS cuando se lo pides.
-- 💾 Tiene **memoria**: recuerda lo que le contaste en otra conversación.
-
-> **La idea:** un agente es un modelo dentro de un loop que decide qué tools usar. Strands te da el loop; tú pones el modelo, el prompt y las tools.
-
-## El equipo
-
-<table>
-  <tr>
-    <td align="center" width="33%">
-      <img src="ui/img/entrenadora.png" width="128" alt="Entrenadora"><br>
-      <b>Entrenadora</b><br>
-      <sub>El agente principal. Lee tus datos, calcula ritmos, programa entrenos y decide a quién consultar.</sub>
-    </td>
-    <td align="center" width="33%">
-      <img src="ui/img/nutricionista.png" width="128" alt="Nutricionista"><br>
-      <b>Nutricionista</b><br>
-      <sub>Comida, hidratación, geles y peso. Ve tu perfil, tu salud diaria y tu planificación.</sub>
-    </td>
-    <td align="center" width="33%">
-      <img src="ui/img/fisio.png" width="128" alt="Fisio"><br>
-      <b>Fisio</b><br>
-      <sub>Recuperación, sueño, molestias y riesgo de lesión. Ve tu HRV, tu pulso en reposo y tu carga.</sub>
-    </td>
-  </tr>
-</table>
-
-## Cómo funciona
+## Arquitectura actual
 
 ```mermaid
 flowchart LR
-    T([Tú]) -->|pregunta| E[🏃‍♀️ Entrenadora]
-    E <-->|loop| M{{GPT-6-Luna}}
-    E --> R[calcular_ritmo]
-    E --> C[(MCP de COROS)]
-    E --> N[🍏 Nutricionista]
-    E --> F[🩺 Fisio]
-    E --> MEM[(Memoria<br>.strands/memory)]
-    N --> C
-    F --> C
+    Browser["Navegador: chat y ajustes"]
+    Server["Servidor HTTP Node.js"]
+    Data["SQLite: cuentas, sesiones, historial, proveedores y modelos"]
+    Settings["Archivo de ajustes del agente"]
+    Runner["Proceso hijo: runner"]
+    Agent["Strands: agente y subagentes"]
+    Adapters["Adaptadores de proveedor"]
+    Local["llama.cpp / Ollama en loopback o red privada"]
+    External["Proveedor externo compatible con OpenAI (solo con autorización)"]
+    MCP["Servidores MCP HTTPS y STDIO autorizados"]
+
+    Browser -->|"HTTP: solicitudes y ajustes"| Server
+    Server -->|"SSE: eventos y texto"| Browser
+    Server --> Data
+    Server --> Settings
+    Server <-->|IPC, sin secretos en el entorno del hijo| Runner
+    Runner --> Agent
+    Agent -->|"API Chat Completions compatible con OpenAI"| Adapters
+    Adapters --> Local
+    Adapters -.->|"destino público autorizado"| External
+    Server -->|"Streamable HTTP / STDIO"| MCP
 ```
 
-Cada agente es lo mismo: **modelo + system prompt + tools**. Lo que cambia es el prompt y qué tools de COROS ve cada uno.
+El servidor crea un runner por turno y admite una generación a la vez. El
+runner recibe por IPC el modelo resuelto, incluida su credencial si existe, y
+devuelve texto y actividad estructurada; las variables `MODEL_SECRET_*` y
+`MCP_SECRET_*` se eliminan del entorno heredado. La resolución ocurre en el
+servidor y la selección del navegador solo transporta identificadores de
+proveedor y modelo. SQLite guarda el historial visible por separado del
+contexto que se vuelve a enviar al modelo, junto con la configuración de
+proveedores, modelos y selección predeterminada. La API y el stream SSE se
+limitan a la cuenta autenticada.
 
-## Empezar
+## Tecnologías
 
-Necesitas **Node.js 24+** (ejecuta TypeScript directamente), **pnpm**, una API key de OpenAI y una cuenta de COROS.
+| Componente | Tecnología utilizada |
+|---|---|
+| Backend | Node.js y TypeScript; servidor HTTP de Node |
+| Frontend | HTML, CSS y módulos JavaScript nativos, sin framework ni bundler |
+| Agentes | `@strands-agents/sdk` 1.24.0 |
+| Modelo | Adaptador OpenAI del SDK y `openai` 6.49.0, con proveedores configurables |
+| Herramientas | `@modelcontextprotocol/client` 2.4.0 y Zod 4.6.7 |
+| Autenticación e historial | SQLite mediante `node:sqlite` |
+| Pruebas | `node:test` |
+| Servicio opcional | `termux-services` y runit |
+
+Las versiones de dependencias indicadas corresponden a la instalación
+inspeccionada; `package.json` declara rangos y `pnpm-lock.yaml` registra la
+resolución del proyecto.
+
+## Requisitos
+
+- Node.js 24 o posterior y pnpm.
+- Un servidor de inferencia local, por ejemplo `llama-server` de llama.cpp en
+  `http://127.0.0.1:8080/v1`, Ollama o un servidor compatible con OpenAI. La
+  instalación inicial crea un proveedor `llama.cpp` local y un modelo
+  `local-lfm`; puedes cambiarlos o añadir otros desde **Modelos**.
+- Memoria RAM y almacenamiento suficientes para Node, el servidor de inferencia
+  y el modelo elegido. No hay un mínimo universal validado: depende del modelo,
+  su cuantización y el contexto.
+- Un navegador moderno con JavaScript habilitado.
+- Para Android: Termux con Node, pnpm y un `llama-server` compatible con el
+  dispositivo. Para supervisión opcional, `termux-services` y runit. Consulta
+  [TERMUX_SERVICE.md](TERMUX_SERVICE.md) para el procedimiento documentado.
+
+El servidor web puede arrancar sin `llama-server`, pero las solicitudes de
+inferencia fallarán hasta que esté disponible.
+
+## Instalación y primer inicio
+
+Desde una copia de este repositorio:
 
 ```bash
-git clone https://github.com/midudev/strands-sdk-video.git
-cd strands-sdk-video
 pnpm install
-cp .env.example .env   # y pon tu OPENAI_API_KEY
+```
+
+Si todavía no existe `.env`, crea la configuración inicial sin sobrescribir una
+configuración previa:
+
+```bash
+cp .env.example .env
+```
+
+Si aún no existe el administrador, inicialízalo:
+
+```bash
+pnpm auth:init
+```
+
+`auth:init` solicita usuario, nombre visible y contraseña en una terminal
+interactiva. No existen credenciales predeterminadas ni registro público; no
+pases contraseñas como argumentos. Si ya inicializaste la base, no repitas el
+alta.
+
+Configura y arranca por separado tu servidor local de inferencia en
+`127.0.0.1:8080`, con un modelo cargado. Después, desde la raíz del proyecto:
+
+```bash
 pnpm dev
 ```
 
-Abre [`http://localhost:4321`](http://localhost:4321) y pulsa **Conectar COROS** arriba a la derecha para autorizar tu cuenta.
+Abre `http://localhost:4321/` e inicia sesión. La cookie es `Secure` por
+defecto; para HTTP sin TLS fuera de un contexto local considerado seguro por el
+navegador, se requiere la excepción provisional descrita en
+[Acceso desde la red local](#acceso-desde-la-red-local).
 
-| Ruta | Qué carga |
+## Configuración
+
+El servidor y la CLI de autenticación cargan `.env` desde el directorio de
+trabajo. Las variables ya presentes en el entorno tienen precedencia. No incluyas
+contraseñas, tokens ni claves en la configuración de agentes o en URLs MCP.
+
+Las siguientes variables son opcionales salvo cuando se indique una condición:
+
+| Variable | Uso y valor predeterminado | Ejemplo seguro |
+|---|---|---|
+| `HOST` | Dirección de escucha web; `127.0.0.1`. `pnpm dev:lan` establece `0.0.0.0`. | `HOST=127.0.0.1` |
+| `ALLOWED_HOSTS` | Hostnames adicionales exactos con puerto, separados por comas; vacío. Solo se aplican fuera del bind de loopback. | `ALLOWED_HOSTS=asistente.local:4321` |
+| `LOCAL_LLM_BASE_URL` | URL base heredada del proveedor local; `http://127.0.0.1:8080/v1`. Se importa una sola vez a la base de proveedores. | `LOCAL_LLM_BASE_URL=http://127.0.0.1:8080/v1` |
+| `LOCAL_LLM_MODEL` | Identificador heredado del modelo local; `local-lfm`. Se importa una sola vez y luego manda la configuración de **Modelos**. | `LOCAL_LLM_MODEL=local-lfm` |
+| `LOCAL_LLM_TEMPERATURE` | Temperatura heredada del modelo local; `0.1`. | `LOCAL_LLM_TEMPERATURE=0.1` |
+| `LOCAL_LLM_MAX_TOKENS` | Máximo heredado de tokens de **salida**; `512`. No establece el tamaño de la ventana de contexto. | `LOCAL_LLM_MAX_TOKENS=512` |
+| `MODEL_SECRET_*` | Nombres de variables de entorno referenciados por los proveedores para credenciales. El valor se resuelve solo en el servidor y nunca se guarda en SQLite ni se envía al navegador. | `MODEL_SECRET_OPENAI=...` |
+| `MCP_TRUSTED_ORIGINS` | Orígenes HTTPS MCP de confianza, separados por comas; vacío. Necesario para añadir endpoints MCP genéricos. | `MCP_TRUSTED_ORIGINS=https://mcp.example.org` |
+| `MCP_CATALOG_ENABLED` | `false` desactiva la biblioteca oficial y su sincronización; las instalaciones siguen disponibles. | `MCP_CATALOG_ENABLED=false` |
+| `STRANDS_DB_PATH` | Ruta de la base de autenticación e historial; por defecto `~/.local/share/strands-sdk/app.sqlite3`. | `STRANDS_DB_PATH=/ruta/privada/app.sqlite3` |
+| `AUTH_COOKIE_SECURE` | Marca `Secure` en la cookie; `true`. `false` solo como excepción consciente para HTTP LAN de confianza. | `AUTH_COOKIE_SECURE=true` |
+| `AUTH_SESSION_TTL_SECONDS` | Duración máxima de sesión normal; `86400`. | `AUTH_SESSION_TTL_SECONDS=86400` |
+| `AUTH_REMEMBER_TTL_SECONDS` | Duración máxima al recordar sesión; `2592000`. | `AUTH_REMEMBER_TTL_SECONDS=2592000` |
+| `AUTH_MAX_ACTIVE_SESSIONS` | Máximo de sesiones activas por usuario; `10`. | `AUTH_MAX_ACTIVE_SESSIONS=10` |
+| `AUTH_LOGIN_MAX_ATTEMPTS` | Fallos por combinación IP/usuario antes del bloqueo; `5`. | `AUTH_LOGIN_MAX_ATTEMPTS=5` |
+| `AUTH_LOGIN_WINDOW_SECONDS` | Ventana de intentos; `900`. | `AUTH_LOGIN_WINDOW_SECONDS=900` |
+| `AUTH_LOGIN_LOCK_SECONDS` | Duración del bloqueo temporal; `900`. | `AUTH_LOGIN_LOCK_SECONDS=900` |
+| `AUTH_LOGIN_MAX_IP_ATTEMPTS` | Fallos por IP antes del bloqueo; `20`. | `AUTH_LOGIN_MAX_IP_ATTEMPTS=20` |
+
+La configuración de proveedores y modelos vive en la base SQLite compartida y se
+administra desde **Modelos** (solo administradores). Las variables
+`LOCAL_LLM_*` solo se importan en el primer arranque de una base existente; a
+partir de ahí la interfaz tiene prioridad y los reinicios no pisan cambios del
+usuario. `OPENAI_BASE_URL` y `COROS_ENABLED` pertenecen a la solución heredada,
+no son requisitos del chat principal.
+
+## Conversaciones
+
+- **Nuevo chat** abre un borrador. La conversación existe desde que el servidor
+  acepta el primer mensaje y recibe un título breve basado en ese mensaje.
+- **Conversaciones recientes** agrupa por fecha. **Buscar chats** busca en títulos
+  y en el texto de los mensajes, incluidos los chats archivados en su propia
+  pestaña. El menú de cada chat permite renombrar, archivar, desarchivar o
+  eliminar con confirmación.
+- **Editar** y **Regenerar** abren una rama con los mensajes anteriores al punto
+  elegido y conservan la conversación original. La nueva respuesta de esa rama
+  se genera sin ejecutar herramientas.
+- Si se corta la conexión del navegador, la generación puede seguir en el
+  servidor. Al reconectar se recupera el avance. **Detener** conserva el texto
+  parcial; si el servidor se interrumpe, la respuesta queda marcada como
+  interrumpida con el último avance guardado. Las respuestas incompletas quedan
+  visibles y no se reenvían al modelo como contexto.
+
+## Modelos y proveedores
+
+El administrador abre **Modelos** (`/models`) para gestionar proveedores y
+modelos. Cada proveedor declara un tipo, una URL base, si está habilitado y si
+autoriza destinos externos; las credenciales se referencian con una variable
+`MODEL_SECRET_*`, nunca por su valor. Desde la misma vista se prueba la
+conexión, se descubren modelos, se añaden o editan modelos manualmente, se
+habilita o deshabilita cada modelo y se define el predeterminado.
+
+### Tipos y adaptadores
+
+- **llama.cpp:** inferencia por Chat Completions compatible con OpenAI.
+  Descubrimiento y prueba usan `/v1/models`, `/props` y `/health` (los dos
+  últimos en la raíz del servidor, fuera de `/v1`).
+- **Compatible con OpenAI:** infiere por `/v1/chat/completions` y descubre
+  mediante `/v1/models`; los límites de contexto solo se registran si el
+  servidor los declara.
+- **Ollama:** descubre con `/api/tags`, `/api/show` (hasta cuatro consultas
+  simultáneas) y `/api/version`; la inferencia usa su endpoint compatible con
+  OpenAI `/v1/chat/completions`.
+
+`src/provider-core.ts` concentra contratos, validación, referencias de
+credenciales, clasificación de direcciones y transporte seguro;
+`src/provider-adapters.ts` implementa los tres adaptadores; `src/providers.ts`
+persiste y resuelve configuración y selecciones. `src/agent.ts` construye un
+`OpenAIModel` nuevo por turno con el modelo resuelto, sin instancias fijas.
+
+### Capacidades y parámetros
+
+Cada modelo guarda temperatura, máximo de tokens y top-p opcionales, y
+capacidades con estado `unknown`, `declared` o `confirmed` para herramientas,
+visión y ventana de contexto. Los valores no declarados no se inventan: un
+modelo sin datos no recibe límites supuestos. Si `tools` es `unsupported`, el
+agente no expone herramientas en ese turno. Los valores `confirmed` se
+conservan cuando se vuelve a descubrir el proveedor.
+
+### Selección y metadata
+
+El compositor incluye un selector de modelos con búsqueda local sobre el
+catálogo público. La selección puede ser la predeterminada del servidor o una
+selección explícita por conversación; cambiarla conserva el historial. Si el
+proveedor o el modelo desaparecen o se deshabilitan, el envío falla con un
+mensaje claro y nunca se elige otro modelo en silencio. Cada respuesta persiste
+y muestra de forma plegable el proveedor, modelo, parámetros, uso de tokens,
+contexto, latencia y motivo de finalización realmente informados. Esa metadata
+histórica sobrevive a la eliminación posterior del proveedor o del modelo.
+
+### Red y credenciales
+
+- Solo se permiten destinos `http`/`https` sin credenciales en la URL; se
+  rechazan URLs con consulta, fragmento, rutas normalizadas peligrosas y
+  redirecciones.
+- Loopback y redes privadas están permitidos por defecto. Link-local, rangos de
+  metadata cloud, multicast y direcciones no válidas se bloquean. Un destino
+  público requiere autorización explícita del proveedor, y un host que resuelva
+  a direcciones locales y públicas a la vez se rechaza.
+- La comprobación DNS se aplica antes de cada solicitud; las respuestas JSON se
+  leen con límites de tamaño y tipo de contenido.
+- Las variables `MODEL_SECRET_*` no se imprimen en respuestas de proveedor, SSE
+  ni historial. El runtime redacta coincidencias en eventos, errores y metadata,
+  incluso si el modelo divide la credencial entre deltas del stream.
+
+### Pendiente de esta etapa
+
+Inferencia en navegador con WebGPU/WASM y descarga/ejecución desde Hugging Face
+están preparadas solo como documentación y tarjetas **Pendiente** en la interfaz;
+no ejecutan modelos ni descargan archivos. La selección de modelo por agente,
+la compactación de contexto y la administración completa del almacenamiento
+quedan para etapas futuras. No se ejecutaron pruebas reales contra
+`llama-server`, Ollama ni un dispositivo Moto G54 en este entorno.
+
+## Ejecución y procesos
+
+| Acción | Comando o procedimiento |
 |---|---|
-| `/` | `src/agent.ts`, el que escribes tú (empieza vacío) |
-| `/solution` | `src/agent.solution.ts`, la versión terminada |
+| Iniciar manualmente | `pnpm dev` |
+| Iniciar con escucha LAN | `pnpm dev:lan` |
+| Detener ejecución manual | `Ctrl+C` en su terminal |
+| Reiniciar ejecución manual | Detenerla e iniciar nuevamente con el comando elegido |
+| Recuperar acceso | `pnpm auth:reset` en una terminal interactiva; revoca las sesiones |
+| Respaldar cuentas e historial | `pnpm auth:backup /ruta/privada/respaldo.sqlite3`; destino nuevo fuera del proyecto |
 
-El visor se reinicia cada vez que guardas un fichero de `src/`. A la izquierda verás cinco pasos (**Agente**, **Tool propia**, **MCP de COROS**, **Expertos** y **Memoria**) que se ponen en verde a medida que tu entrenadora los tiene.
+Usa una sola instancia del servidor por base de datos. `pnpm reset` es un
+comando heredado **destructivo**: elimina `.strands/`. Para empezar una
+conversación usa **Nuevo chat** en la barra lateral.
 
-## Los pasos
+En Termux, [TERMUX_SERVICE.md](TERMUX_SERVICE.md) documenta la instalación y los
+comandos `sv status`, `sv up`, `sv down` y `sv restart` para `strands-sdk`.
+El estado actual de ese servicio depende del dispositivo y debe comprobarse
+allí. El servicio documentado no administra `llama-server` ni configura
+Termux:Boot.
 
-| # | Paso | Fichero | Qué aprendes |
-|---|---|---|---|
-| 1 | Primer agente | `src/agent.ts` | Modelo + system prompt = un agente que responde |
-| 2 | Tool propia | `src/tools/ritmo.ts` | Definir una tool con `tool()` y un esquema de `zod` |
-| 3 | MCP de COROS | `src/coros.ts` | Conectar un servidor MCP con OAuth y filtrar sus tools |
-| 4 | Expertos | `src/agent.ts` | Un agente puede ser una tool de otro agente |
-| 5 | Memoria | `src/agent.ts` | `MemoryManager` + `FileMemoryStore` para recordar entre conversaciones |
+## Acceso desde la red local
 
-¿Te atascas? Cada fichero tiene su `*.solution.ts` al lado.
+En el dispositivo anfitrión, `pnpm dev:lan` escucha en `0.0.0.0:4321`. Desde
+otro dispositivo de la misma red, abre una dirección como
+`http://192.168.1.20:4321/`, sustituyendo la IP de ejemplo por la del anfitrión.
+El servidor acepta hosts IPv4 privados en modo LAN y hostnames adicionales
+configurados en `ALLOWED_HOSTS`; los POST requieren un `Origin` HTTP que coincida
+exactamente con el `Host`.
 
-## Estructura
+> **Advertencia:** HTTP LAN no cifra la contraseña, la cookie ni el contenido.
+> Para que el navegador acepte la cookie en HTTP LAN puede ser necesario iniciar
+> con `AUTH_COOKIE_SECURE=false pnpm dev:lan`. Es una excepción provisional:
+> úsala únicamente en una red de confianza, no abras el puerto en el router y no
+> expongas el servicio a Internet.
 
+HTTPS y Tailscale aún no están integrados. El control actual exige un origen
+`http://` para POST, por lo que un proxy HTTPS requiere adaptar y probar
+explícitamente la validación antes de usarlo. Mantén `llama-server` accesible
+solo en loopback y verifica su escucha en el anfitrión: la configuración del
+cliente no protege por sí sola un servidor de inferencia expuesto.
+
+## Agentes, herramientas y MCP
+
+El administrador abre **Orquestador** (`/orchestrator`), **Agentes** (`/agents`),
+**Herramientas** (`/tools`), **Servidores MCP** (`/mcp`) y **Modelos** (`/models`)
+directamente desde la barra lateral. El chat permanece en la misma sesión al
+navegar. `/settings` abre la configuración general; **Memoria** indica su estado
+pendiente. Se admiten hasta ocho subagentes y ocho servidores MCP configurados.
+
+1. Busca en **Explorar**, abre una ficha o pulsa **+** para revisar endpoints
+   y paquetes publicados. **Añadir** también permite configurar un servidor
+   personalizado. **Importar JSON** acepta un objeto de servidores o
+   `mcpServers`, con `url`/`headers` o `command`/`args`/`env`/`cwd`. Selecciona
+   las entradas y guárdalas individualmente. Se proponen deshabilitadas.
+2. Autoriza el origen HTTP o el ejecutable y sus argumentos en el anfitrión.
+   Desde **Instalados**, habilita el servidor. Usa **Probar** para verificarlo
+   sin dejar iniciada una conexión nueva, o **Conectar** para descubrir sus
+   herramientas. Añadir o editar una ficha no ejecuta comandos ni instala paquetes.
+3. Desde las herramientas descubiertas, marca el orquestador o los subagentes
+   autorizados; cada permiso se guarda por separado. Se conservan las
+   asignaciones manuales. Los cambios de instrucciones y subagentes se aplican
+   en la siguiente generación y conservan el historial.
+
+### Biblioteca dinámica
+
+El backend consulta la [API oficial del MCP Registry (`v0.1`)](https://github.com/modelcontextprotocol/registry/blob/main/docs/reference/api/official-registry-api.md).
+Recorre `GET /v0.1/servers` con `version=latest`, cursors opacos y páginas de
+hasta 100. La sincronización inicial es completa; después, `updated_since`
+usa el mismo punto de partida durante todo el recorrido, con dos minutos de
+solapamiento. Una reconciliación completa diaria detecta fichas ausentes.
+Los cambios se publican juntos tras validar todas las páginas. Las respuestas
+fallidas, inválidas o vacías en una reconstrucción conservan la última caché
+válida. El cursor y las páginas ya validadas quedan en SQLite, así que el
+servicio puede retomar una descarga interrumpida y publicar el conjunto solo
+cuando termina. Los recorridos de más de un día se reinician. El servicio
+reintenta con espera creciente y permite una sincronización a la vez, aunque
+no haya navegadores conectados. La primera descarga del registro completo
+puede tardar varios minutos. La administración distingue la descarga de
+páginas de la publicación en SQLite. Ambas se
+ejecutan en un hilo separado; SQLite usa WAL para permitir consultas durante
+las escrituras. La primera creación de índices de una caché existente puede
+tardar más al arrancar.
+
+La caché usa `node:sqlite`, también empleado por autenticación, en
+`<STRANDS_DB_PATH>.mcp-catalog.sqlite3`. La interfaz lee páginas locales de 24
+fichas. Busca por nombre, identificador, descripción, publicador, palabras
+clave y categoría. Las categorías se infieren por reglas de texto; **Publicados**
+y **Actualizados** usan las fechas de la versión en los últimos 30 días. El
+historial se consulta por ficha con paginación y se puede volver a ver desde la
+caché; no se replica todo el historial del registro.
+
+Las fichas muestran los metadatos publicados y distinguen sus requisitos de
+las herramientas que descubre una conexión real. Los iconos PNG, JPEG y WebP
+publicados se cargan bajo demanda, en una cola de cuatro descargas simultáneas,
+y se guardan localmente (hasta 128 iconos de 512 KiB, con dimensiones limitadas).
+El backend exige HTTPS, valida y fija una
+IPv4 pública, no sigue redirecciones y rechaza SVG. Cuando no hay un icono
+compatible, usa un símbolo de la categoría.
+
+En **Gestionar catálogo** puedes ver el estado, la fecha, el número de fichas
+y el espacio ocupado por SQLite; cambiar el intervalo de **60 minutos** (entre
+5 y 1.440); actualizar o reconstruir. **Limpiar caché** pide confirmación y
+detiene la sincronización en curso, borra únicamente los datos del catálogo y
+compacta el archivo para recuperar espacio. El tamaño de la caché queda en cero
+y SQLite conserva un archivo pequeño con la estructura y el intervalo elegido.
+**Reconstruir** vuelve a consultar inmediatamente el registro; si no se
+solicita, se reconstruye en el siguiente ciclo.
+Las instalaciones conservan sus versiones, credenciales y permisos aunque una
+ficha cambie o desaparezca. Los metadatos del registro no prueban que un
+servidor sea confiable ni que funcione en Termux.
+
+### Políticas del anfitrión
+
+Para **Streamable HTTP**, autoriza primero el origen HTTPS exacto en
+`MCP_TRUSTED_ORIGINS`. No se permiten credenciales en URLs, parámetros,
+fragmentos, cookies ni redirecciones. Las cabeceras `Authorization` y `X-*`
+pueden referenciar variables `MCP_SECRET_…`: define sus valores únicamente en
+el entorno privado del servidor. El mapeo de cabeceras debe coincidir con
+`MCP_HTTP_HEADER_POLICY` para el identificador y la URL exactos. Ejemplo de
+política, sin valores secretos:
+
+```json
+{"context7":{"url":"https://mcp.context7.com/mcp","headers":{"authorization":"MCP_SECRET_CONTEXT7_AUTHORIZATION"}}}
 ```
+
+Para **STDIO**, coloca un programa previamente revisado e instalado en el
+anfitrión y declara `MCP_STDIO_POLICY` como JSON. Cada identificador debe
+coincidir exactamente en ruta absoluta del ejecutable, argumentos, referencias
+de entorno y directorio de trabajo si lo usas. Ejemplo con rutas ilustrativas:
+
+```json
+{"local_docs":{"command":"/ruta/privada/bin/servidor-mcp","args":[],"env":{},"cwd":"/ruta/privada/datos"}}
+```
+
+El administrador debe confirmar el arranque desde la interfaz. **Habilitado**
+no significa **Conectado**, y guardar o importar un servidor nuevo no lo
+arranca. Los procesos se ejecutan sin shell bajo el usuario de Personal AI.
+La política no aísla archivos, red, CPU o RAM: en Termux, autoriza solo código
+local de confianza que no descargue paquetes, arranque demonios ni deje
+descendientes persistentes. No incluyas secretos en argumentos o URLs.
+
+Las configuraciones se guardan en `.agent-settings.json`; los valores secretos
+y el estado de las conexiones no se guardan allí. El backend comparte cada
+conexión entre administración y chat, la cierra al desconectar, modificar o
+deshabilitar su configuración y limita la inicialización, las llamadas y el
+tiempo ocioso. Las URLs heredadas conservan el inicio bajo demanda cuando
+existen asignaciones, salvo que el administrador las desconecte. No se admite
+OAuth genérico; el catálogo tampoco verifica servicios externos al navegarlo.
+
+El repositorio conserva la solución deportiva y su integración COROS como
+material heredado. No son requisitos del chat personal. La shell actual cambia
+la ruta de `/solution` a `/`, por lo que esa solución no debe
+considerarse una pantalla independiente funcional.
+
+## Seguridad y privacidad
+
+- El servidor falla de forma cerrada si no puede abrir la base o no existe un
+  único administrador activo.
+- Las contraseñas usan `scrypt` con sal; las sesiones usan tokens opacos y la
+  base almacena sus hashes. Las cookies son `HttpOnly`, `SameSite=Lax` y
+  `Secure` por defecto.
+- Las rutas sensibles requieren sesión; ajustes, proveedores/modelos y rutas
+  heredadas de COROS requieren administrador. El catálogo público de modelos
+  requiere sesión y solo expone identificadores y metadata no secreta. Hay
+  límites temporales de intentos de inicio de sesión en memoria.
+- Los proveedores aplican validación SSRF, bloqueo de redirecciones y
+  autorización explícita para destinos públicos; las credenciales se resuelven
+  solo en el servidor, se pasan al runner por IPC y se redactan del stream, los
+  errores y el historial.
+- Se validan `Host` y `Origin` para las solicitudes admitidas; la shell usa CSP
+  y el Markdown trata HTML sin procesar como texto y restringe enlaces.
+- La base de autenticación e historial está fuera del repositorio por defecto. Protege sus
+  respaldos, `.env`, los ajustes, los registros y cualquier dato de modelo o
+  conversación. `.gitignore` no sustituye los permisos ni el cifrado.
+- El historial se aísla por cuenta. Las herramientas MCP asignadas pueden
+  ejecutar acciones; todavía no hay un sistema general de confirmaciones por
+  llamada.
+
+## Estructura del proyecto
+
+```text
+.
 ├── src/
-│   ├── agent.ts              # aquí escribes tu entrenadora
-│   ├── agent.solution.ts     # la entrenadora terminada
-│   ├── coros.ts              # OAuth del MCP de COROS (ya hecho)
-│   ├── coros.solution.ts     # cliente MCP con filtro de tools
-│   └── tools/
-│       ├── ritmo.ts          # tu tool de ritmos
-│       └── ritmo.solution.ts
-├── ui/                       # el chat: servidor, runner y visor
-└── GUION.md                  # el guion completo del vídeo
+│   ├── agent.ts             # Agente personal y subagentes
+│   ├── agent-config.ts      # Ajustes, validación de red y MCP
+│   ├── mcp-catalog.ts       # Sincronización y caché SQLite del MCP Registry
+│   ├── catalog-icons.ts     # Validación y descarga diferida de iconos
+│   ├── conversations.ts     # Historial, ramas, selección de contexto y modelo
+│   ├── providers.ts         # Persistencia y resolución de proveedores/modelos
+│   ├── provider-core.ts     # Contratos, validación SSRF, secretos y transporte
+│   ├── provider-adapters.ts # Prueba y descubrimiento llama.cpp/OpenAI/Ollama
+│   ├── mcp-manager.ts       # Conexiones MCP, descubrimiento y permisos
+│   ├── auth/                # Autenticación, sesiones y CLI
+│   ├── agent.solution.ts    # Solución heredada
+│   ├── coros*.ts            # Integración heredada
+│   └── tools/               # Herramientas heredadas
+├── docs/
+│   └── implementation-progress.md # Estado y evidencia por fase
+├── ui/
+│   ├── server.ts            # Arranque HTTP
+│   ├── app.ts               # Rutas, API de proveedores y SSE
+│   ├── chat-runtime.ts      # Generación, selección, redacción y guardado
+│   ├── chat-provider.ts     # Proceso hijo e IPC del modelo resuelto
+│   ├── runner.ts            # Adaptación de eventos de Strands
+│   ├── index.html           # Chat y selector de modelos
+│   ├── settings.html        # Administración, Modelos y biblioteca MCP
+│   ├── assets/              # Estilos y módulos del frontend
+│   └── *.test.ts            # Pruebas automatizadas
+├── package.json             # Scripts y dependencias
+├── pnpm-lock.yaml           # Dependencias resueltas
+├── TERMUX_SERVICE.md        # Servicio runit en Termux
+└── GUION.md                 # Material histórico del proyecto original
 ```
 
-## Scripts
+## Desarrollo y pruebas
 
-| Comando | Qué hace |
-|---|---|
-| `pnpm dev` | Abre el chat en `http://localhost:4321` (requiere `pnpm auth:init` previo) |
-| `pnpm dev:lan` | Igual que `pnpm dev`, pero escucha en `0.0.0.0:4321` para permitir el acceso desde la red local |
-| `pnpm auth:init` | Crea el administrador inicial desde una terminal interactiva |
-| `pnpm auth:reset` | Restablece la contraseña y revoca todas las sesiones (interactivo) |
-| `pnpm auth:backup <destino>` | Copia en caliente la base SQLite a un destino fuera del repositorio |
-| `pnpm reset` | Borra la memoria local (`.strands/`); `/reset` requiere sesión iniciada |
-| `pnpm test` | Ejecuta las pruebas automatizadas con `node:test` |
+```bash
+pnpm test
+```
 
-## Privacidad
+El script ejecuta las pruebas `ui/*.test.ts`, incluidas pruebas de autenticación
+que crean y limpian bases y directorios temporales, y pruebas de proveedores
+contra servidores HTTP locales de prueba. Revísalas antes de ejecutarlas en un
+entorno sensible. No hay script de compilación en `package.json`;
+`tsconfig.json` configura TypeScript sin emisión. La comprobación estricta de
+los módulos de producción se ejecutó con Node 24 y TypeScript (`tsc --noEmit`
+sobre `src/*.ts`, `src/auth/*.ts` y los módulos principales de `ui/`) sin
+errores; el detalle y el comando exacto están en
+[docs/implementation-progress.md](docs/implementation-progress.md).
 
-Tu API key (`.env`), los tokens de COROS (`.coros-auth.json`) y la memoria de la entrenadora (`.strands/`) se quedan en tu máquina: están en el `.gitignore`.
+En Kubuntu se verificó la sincronización completa de una consulta filtrada del
+registro oficial (12 fichas), el historial, una actualización incremental y
+la reanudación sin publicar resultados parciales (2.000 fichas en 20 páginas).
+El recorrido público sin filtro superó el límite de diez minutos de esa prueba.
+Las pruebas de conexión y procesos usan servidores locales de prueba.
 
-<div align="center">
-<br>
-<sub>Hecho con 💚 por <a href="https://midu.dev">midudev</a></sub>
-</div>
+## Hoja de ruta
+
+La clasificación se refiere a la evidencia del código y la documentación, no a
+una certificación del despliegue actual en un teléfono.
+
+- [x] Código de acceso LAN y autenticación local.
+- [x] Pruebas automatizadas de autenticación y documentación de runit.
+- [x] Navegación de módulos y biblioteca MCP adaptable, validada en Chromium en Kubuntu.
+- [ ] Validación del diseño en dispositivos físicos.
+- [x] Historial persistente y conversaciones independientes, con cancelación y recuperación en SSE.
+- [x] Selección de modelos y proveedores configurables (llama.cpp, compatible con OpenAI y Ollama), con administración, selector por conversación y metadata por respuesta.
+- [x] Administración general del orquestador, agentes y subagentes.
+- [ ] Modelos por agente, inferencia en navegador (WebGPU/WASM) y Hugging Face.
+- [ ] Validación real de proveedores llama.cpp/Ollama y revisión responsive en Chromium (390/768/1440).
+- [x] Catálogo dinámico del MCP Registry con caché SQLite, búsqueda, fichas y administración de la sincronización.
+- [x] Configuración HTTP/STDIO, importación y descubrimiento con permisos explícitos.
+- [ ] Medir una primera sincronización completa del registro público sin filtro.
+- [ ] Validación del catálogo, integraciones MCP y consumo de recursos en el Moto G54.
+- [ ] Memoria persistente para el asistente personal.
+- [ ] Gestión integral del contexto y continuidad de ejecución.
+- [ ] PWA instalable.
+- [ ] HTTPS y acceso remoto seguro, incluido Tailscale.
+- [ ] Arranque automático con Termux:Boot.
+- [ ] Optimización y validación final en dispositivos de recursos limitados.
+
+El objetivo futuro es permitir conversaciones y tareas prolongadas mediante
+compactación, recuperación de información y reanudación segura.
+
+## Limitaciones actuales
+
+- Se ejecuta un turno local a la vez. Si el servidor se interrumpe, se
+  recupera el avance guardado; la inferencia y las herramientas no se ejecutan
+  de nuevo automáticamente.
+- El contexto restaurado admite hasta 64 turnos completos o 192 KiB. El modelo
+  puede imponer un límite menor. Si se alcanza un límite, el historial se
+  conserva y se puede iniciar otro chat o una rama desde un mensaje anterior.
+- Quedan pendientes los modelos por agente, la inferencia en navegador,
+  Hugging Face, la compactación, la memoria a largo plazo y la reanudación de
+  tareas. Detener la respuesta no revierte acciones que una herramienta ya haya
+  ejecutado.
+- Las pruebas de proveedores usan servidores HTTP locales de prueba. La
+  inferencia real con `llama-server`/Ollama, la revisión visual responsive en
+  Chromium a 390/768/1440 px y la validación en Moto G54/Termux siguen
+  pendientes y no se presentan como verificadas.
+- El rendimiento, la disponibilidad de herramientas del modelo y el
+  comportamiento ante desbordamiento deben validarse con el servidor y el
+  hardware concretos.
+
+## Créditos y licencia
+
+El punto de partida fue
+[midudev/strands-sdk-video](https://github.com/midudev/strands-sdk-video),
+creado por [midudev](https://midu.dev). Este proyecto ha evolucionado hacia un
+propósito general distinto.
+
+No se encontró un archivo de licencia en la copia versionada inspeccionada. No se
+declara aquí una licencia nueva; consulta al titular y el repositorio de origen
+para determinar los permisos y las obligaciones aplicables.

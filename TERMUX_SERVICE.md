@@ -14,8 +14,10 @@ ni `proot`.
   `run` incluye `AUTH_COOKIE_SECURE=false` de forma provisional para HTTP LAN.
 - Si falta la base o el administrador único activo, el servidor no abre el
   puerto `4321` (fail-closed).
-- `llama-server` no forma parte de este servicio: se administra por separado y
-  debe permanecer escuchando en `127.0.0.1:8080`.
+- `llama-server` no forma parte de este servicio: se administra por separado y,
+  con la configuración inicial, escucha en `127.0.0.1:8080`. La interfaz
+  **Modelos** permite configurar y probar otros proveedores locales o privados
+  (llama.cpp, compatible con OpenAI u Ollama).
 - `Termux:Boot` no está instalado ni configurado.
 
 ## Modo de ejecución (producción)
@@ -186,10 +188,14 @@ de seguridad.
 
 El script `run` de `strands-sdk` no inicia, detiene ni reinicia `llama-server`.
 La web puede arrancar y responder aunque `llama-server` esté apagado; las
-peticiones al modelo fallarán hasta que el servidor local esté disponible en
-`127.0.0.1:8080`. Cuando se configure como servicio, debe ser un servicio runit
-separado, por ejemplo `llama-server`, sin compartir el directorio ni el script
-de `strands-sdk`.
+peticiones al modelo fallarán hasta que el servidor local configurado esté
+disponible (por defecto `127.0.0.1:8080`). La configuración de proveedores y
+modelos se guarda en la base SQLite compartida; las credenciales de proveedores
+externos se referencian con variables `MODEL_SECRET_*` del entorno privado del
+servicio y nunca se escriben en el repositorio ni en la interfaz. Cuando se
+configure como servicio, `llama-server` debe ser un servicio runit separado, por
+ejemplo `llama-server`, sin compartir el directorio ni el script de
+`strands-sdk`.
 
 ## Autenticación local y despliegue
 
@@ -209,7 +215,8 @@ directorio propio), configurable con `STRANDS_DB_PATH`.
    Pide usuario, nombre visible y contraseña oculta con confirmación. No hay
    credenciales por defecto ni registro público. Para recuperar el acceso:
    `pnpm auth:reset` (también interactivo; revoca todas las sesiones). Para
-   respaldar en caliente: `pnpm auth:backup /ruta/fuera/del/repo/app.sqlite3`.
+   respaldar cuentas e historial en caliente:
+   `pnpm auth:backup /ruta/fuera/del/repo/app.sqlite3`.
 
 2. Como el servicio actual usa HTTP plano en la LAN, añadir explícitamente al
    script `run` la línea siguiente antes de `exec` (el valor por defecto de las
@@ -235,7 +242,7 @@ directorio propio), configurable con `STRANDS_DB_PATH`.
 
 4. Abrir `http://<IP-LAN>:4321/`: debe redirigir a la pantalla de login
    «Personal AI». Sin sesión, `/`, `/solution`, `/settings`, `/api/settings`,
-   `/events`, `/page`, `/ask`, `/reset`, estáticos, `/assets/*` y rutas COROS
+   `/api/conversations`, `/events`, estáticos, `/assets/*` y rutas COROS
    quedan denegados. Tras iniciar sesión aparecen el chat y el botón «Salir».
    Las páginas de la shell se sirven con CSP estricta y sus assets bajo
    `/assets/*` (401 sin sesión, `ETag`/304 y `Cache-Control: private, no-cache`;
@@ -253,8 +260,8 @@ restauración.
 
 ## Seguridad: leer antes de habilitar
 
-La aplicación exige sesión local para el chat, las herramientas MCP, los
-ajustes, el reinicio de conversación, SSE y las rutas COROS. Las contraseñas se
+La aplicación exige sesión local para el chat, el historial, SSE, las
+herramientas MCP, los ajustes y las rutas COROS. Las contraseñas se
 guardan con `scrypt` asíncrono, salt individual y formato versionado; las
 sesiones usan tokens opacos de 256 bits y en SQLite solo se guarda su SHA-256.
 Las cookies son `HttpOnly`, `SameSite=Lax`, `Secure` por defecto y con
@@ -312,3 +319,32 @@ La base SQLite (`~/.local/share/strands-sdk/app.sqlite3` o `STRANDS_DB_PATH`)
 está fuera del repositorio y no se elimina al revertir el código: si contiene
 datos reales, conservarla o moverla a un respaldo privado después de detener el
 servicio. No borrar la base sin copia previa.
+## Proveedores de modelos en Termux
+
+La configuración inicial crea un proveedor `llama.cpp` para
+`http://127.0.0.1:8080/v1` y un modelo `local-lfm`. Desde **Modelos** (solo
+administradores) se puede probar la conexión, descubrir modelos y cambiar el
+predeterminado; los proveedores de loopback o red privada no requieren
+autorización externa. Un proveedor público requiere activar explícitamente la
+autorización y una variable `MODEL_SECRET_*` si necesita credencial.
+
+En este entorno no se ha probado todavía la inferencia real contra
+`llama-server` u Ollama en el Moto G54, ni la revisión visual responsive en
+Chromium a 390/768/1440 px. Las migraciones se aplican solas al arrancar sobre
+la base existente y conservan conversaciones y proveedores ya configurados.
+
+## Catálogo MCP en Termux
+
+La biblioteca usa `node:sqlite`, igual que autenticación, y guarda su propia
+base junto a `STRANDS_DB_PATH`. Necesita salida HTTPS al
+[MCP Registry oficial](https://registry.modelcontextprotocol.io/) para
+actualizarse; con una caché válida puede consultarse sin esa conexión. Si
+quieres desactivar la sincronización y la biblioteca, usa
+`MCP_CATALOG_ENABLED=false` en el entorno privado del servicio. Las
+instalaciones y las asignaciones de herramientas siguen disponibles.
+
+La biblioteca y las pruebas MCP se validaron en Kubuntu. Sigue pendiente medir
+la primera sincronización, la memoria, la batería y la ejecución STDIO en el
+Moto G54. Una política STDIO controla el ejecutable, sus argumentos y su
+entorno; Termux no proporciona aislamiento de CPU, RAM o descendientes del
+proceso. Consulta las [políticas MCP](README.md#políticas-del-anfitrión).
