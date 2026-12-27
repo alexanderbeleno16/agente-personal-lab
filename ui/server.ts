@@ -27,18 +27,36 @@ if (!config.cookieSecure) {
   console.warn('Warning: AUTH_COOKIE_SECURE=false is enabled for provisional HTTP LAN access; session cookies are not marked Secure.')
 }
 
-const app = createApp({ authService })
 const host = bindHost()
 if (config.cookieSecure && !['127.0.0.1', 'localhost', '::1'].includes(host)) {
   console.warn('Warning: Secure cookies require HTTPS. For provisional HTTP LAN access set AUTH_COOKIE_SECURE=false explicitly.')
 }
-createServer({ requestTimeout: 15_000 }, app.listener).listen(PORT, host, () => {
+let app: ReturnType<typeof createApp> | undefined
+const server = createServer({ requestTimeout: 15_000 }, (req, res) => {
+  if (!app) return res.writeHead(503, { 'retry-after': '1' }).end()
+  app.listener(req, res)
+})
+server.on('error', error => {
+  if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') {
+    console.error(`El puerto ${PORT} ya está ocupado en ${host}. Cierra la instancia existente antes de iniciar otra.`)
+  } else console.error(`No se pudo iniciar el servidor: ${error.message}`)
+  authService.close()
+  process.exitCode = 1
+})
+server.listen(PORT, host, () => {
+  const catalogPath = process.env.MCP_CATALOG_ENABLED === 'false' ? undefined : `${config.dbPath}.mcp-catalog.sqlite3`
+  app = createApp({ authService, catalogPath })
   console.log(host === '127.0.0.1' ? `http://localhost:${PORT}` : `http://${host}:${PORT}`)
 })
 
-process.on('exit', () => {
-  app.close()
-  try { authService.close() } catch { /* la base ya podría estar cerrada */ }
-})
-process.on('SIGINT', () => process.exit())
-process.on('SIGTERM', () => process.exit())
+let stopping = false
+async function stop() {
+  if (stopping) return
+  stopping = true
+  server.close()
+  await app?.close()
+  server.closeAllConnections()
+  authService.close()
+}
+process.on('SIGINT', () => { void stop() })
+process.on('SIGTERM', () => { void stop() })

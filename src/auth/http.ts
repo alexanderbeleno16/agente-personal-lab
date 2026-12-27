@@ -7,7 +7,7 @@ import type { AuthService } from './service.ts'
 
 export const SESSION_COOKIE = 'strands_session'
 const LOGIN_BODY_LIMIT = 4096
-const ALLOWED_NEXT = new Set(['/', '/solution', '/settings'])
+const ALLOWED_NEXT = new Set(['/', '/solution', '/settings', '/orchestrator', '/agents', '/mcp', '/tools', '/memory', '/models'])
 
 export function parseCookies(header: string | undefined) {
   const cookies = new Map<string, string>()
@@ -27,7 +27,15 @@ export function sessionTokenFromRequest(req: IncomingMessage) {
 }
 
 export function resolveNext(value: unknown): string {
-  return typeof value === 'string' && ALLOWED_NEXT.has(value) ? value : '/'
+  if (typeof value !== 'string') return '/'
+  if (ALLOWED_NEXT.has(value)) return value
+  if (/^\/\?chat=[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value)) return value
+  if (/^\/mcp\?(tab=installed|manage=1|installation=[a-z][a-z0-9_]{0,23})$/.test(value)) return value
+  if (/^\/mcp\?server=[\w.%/-]{1,600}$/.test(value)) {
+    const name = new URLSearchParams(value.slice(5)).get('server') ?? ''
+    if (name.length <= 200 && /^[\w.-]+\/[\w./-]+$/.test(name)) return value
+  }
+  return '/'
 }
 
 function clientIp(req: IncomingMessage) {
@@ -53,9 +61,15 @@ type RouteKind = 'page' | 'admin-page' | 'api' | 'admin-api' | 'stream' | 'stati
 type RouteRule = { kind: RouteKind }
 
 function matchProtectedRoute(method: string | undefined, pathname: string): RouteRule | null {
-  if (method === 'GET' && (pathname === '/' || pathname === '/solution')) return { kind: 'page' }
-  if (method === 'GET' && pathname === '/settings') return { kind: 'admin-page' }
+  if (method === 'GET' && ['/', '/solution', '/memory'].includes(pathname)) return { kind: 'page' }
+  if (method === 'GET' && ['/settings', '/orchestrator', '/agents', '/mcp', '/tools', '/models'].includes(pathname)) return { kind: 'admin-page' }
+  if (method === 'GET' && pathname === '/api/models') return { kind: 'api' }
+  if ((method === 'GET' || method === 'POST') && pathname === '/api/providers') return { kind: 'admin-api' }
   if ((method === 'GET' || method === 'POST') && pathname === '/api/settings') return { kind: 'admin-api' }
+  if ((method === 'GET' || method === 'POST') && pathname === '/api/mcp') return { kind: 'admin-api' }
+  if ((method === 'GET' || method === 'POST') && pathname === '/api/conversations') return { kind: 'api' }
+  if ((method === 'GET' || method === 'POST') && ['/api/mcp-config', '/api/catalog'].includes(pathname)) return { kind: 'admin-api' }
+  if (method === 'GET' && pathname === '/api/catalog/icon') return { kind: 'admin-api' }
   if (method === 'POST' && (pathname === '/reset' || pathname === '/page' || pathname === '/ask')) return { kind: 'api' }
   if (method === 'GET' && pathname === '/events') return { kind: 'stream' }
   if (method === 'GET' && pathname.startsWith('/assets/')) return { kind: 'asset' }
@@ -200,7 +214,7 @@ export class AuthHttp {
     }
     if (!session) {
       if (rule.kind === 'page' || rule.kind === 'admin-page') {
-        res.writeHead(303, { location: loginRedirect(pathname) }).end()
+        res.writeHead(303, { location: loginRedirect(pathname === '/' || pathname === '/mcp' ? resolveNext(req.url) : pathname) }).end()
       } else if (rule.kind === 'api' || rule.kind === 'admin-api') {
         sendJson(res, 401, { error: 'Authentication required' })
       } else {

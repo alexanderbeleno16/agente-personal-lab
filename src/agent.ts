@@ -1,29 +1,55 @@
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import { Agent, McpClient } from '@strands-agents/sdk'
+import { Agent, FunctionTool, NullConversationManager } from '@strands-agents/sdk'
 import { OpenAIModel } from '@strands-agents/sdk/models/openai'
-import { readConfig, mcpFetch, type AgentConfig } from './agent-config.ts'
+import { readConfig, type AgentConfig } from './agent-config.ts'
+import type { AgentMcpTool } from './mcp-manager.ts'
+import { createProviderModelFetch, openAiBaseUrl, type RuntimeModel } from './provider-core.ts'
 
-const config = readConfig()
-const model = new OpenAIModel({
-  api: 'chat',
-  modelId: process.env.LOCAL_LLM_MODEL ?? 'local-lfm',
-  apiKey: 'local',
-  temperature: Number(process.env.LOCAL_LLM_TEMPERATURE ?? '0.1'),
-  maxTokens: Number(process.env.LOCAL_LLM_MAX_TOKENS ?? '512'),
-  clientConfig: { baseURL: 'http://127.0.0.1:8080/v1', timeout: 180000, maxRetries: 0, fetch: (input, init) => fetch(input, { ...init, redirect: 'error' }) },
-})
-
-function mcpTools(assignments: AgentConfig['tools']) {
-  return Object.entries(assignments).map(([id, allowed]) => {
-    const url = config.endpoints[id]
-    return new McpClient({
-      transport: new StreamableHTTPClientTransport(new URL(url), { fetch: mcpFetch(url) }),
-      toolFilters: { allowed },
-    })
+export function createInferenceModel(spec: RuntimeModel): OpenAIModel {
+  const { temperature, maxTokens, topP } = spec.parameters
+  const modelInfo = spec.capabilities.contextWindow !== null
+    ? { limits: { contextWindow: spec.capabilities.contextWindow } }
+    : undefined
+  return new OpenAIModel({
+    api: 'chat',
+    modelId: spec.modelId,
+    apiKey: spec.apiKey ?? 'local',
+    ...(temperature !== undefined ? { temperature } : {}),
+    ...(maxTokens !== undefined ? { maxTokens } : {}),
+    ...(topP !== undefined ? { topP } : {}),
+    ...(modelInfo ? { modelInfo } : {}),
+    clientConfig: {
+      baseURL: openAiBaseUrl(spec.providerKind, spec.baseUrl),
+      timeout: 180_000,
+      maxRetries: 0,
+      fetch: createProviderModelFetch(spec),
+    },
   })
 }
 
-const subagents = config.subagents.map(({ name, description, prompt, tools }) =>
-  new Agent({ name, description, model, systemPrompt: prompt, tools: mcpTools(tools) }))
-
-export const entrenadora = new Agent({ model, systemPrompt: config.prompt, tools: [...mcpTools(config.tools), ...subagents] })
+type AgentOptions = NonNullable<ConstructorParameters<typeof Agent>[0]>
+export type InvokeMcp = (tool: AgentMcpTool, input: unknown, target: string) => Promise<string>
+export function createConversationAgent(
+  messages: AgentOptions['messages'], definitions: AgentMcpTool[][], invoke: InvokeMcp, allowTools = true,
+  config: Pick<AgentConfig, 'prompt' | 'subagents'> = readConfig(),
+  modelSpec: RuntimeModel,
+) {
+  const model = createInferenceModel(modelSpec)
+  const toolsEnabled = allowTools && modelSpec.capabilities.tools !== 'unsupported'
+  const subagents = toolsEnabled ? config.subagents.map(({ name, description, prompt }) =>
+    new Agent({ name, description, model, systemPrompt: prompt })) : []
+  const agent = new Agent({ model, messages, conversationManager: new NullConversationManager(),
+    systemPrompt: config.prompt, tools: subagents })
+  if (!toolsEnabled) return agent
+  for (const [index, target] of [agent, ...subagents].entries()) {
+    for (const tool of definitions[index] ?? []) {
+      try {
+        target.toolRegistry.add(new FunctionTool({
+          name: tool.modelName, description: tool.description || tool.name,
+          inputSchema: tool.inputSchema as NonNullable<ConstructorParameters<typeof FunctionTool>[0]['inputSchema']>,
+          callback: input => invoke(tool, input, config.subagents[index - 1]?.name ?? ''),
+        }))
+      } catch { /* A conflicting or incompatible tool is not exposed to the model. */ }
+    }
+  }
+  return agent
+}

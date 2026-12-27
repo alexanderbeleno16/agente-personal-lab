@@ -7,6 +7,8 @@ import { PasswordBusyError, DUMMY_HASH, hashPassword, verifyPassword } from './p
 import { LoginRateLimiter } from './rate-limit.ts'
 import { createSession, deleteExpiredSessions, findSessionByToken, isSessionActive, revokeSessionByToken, type ActiveSession, type SessionUser } from './sessions.ts'
 import { countUsers, createInitialAdmin, findUserByUsername, recordLastLogin, updateUserPassword } from './users.ts'
+import { ConversationStore } from '../conversations.ts'
+import { ProviderStore } from '../providers.ts'
 
 export type LoginResult =
   | { ok: true; token: string; expiresAt: number; remember: boolean; maxAgeSeconds?: number; user: SessionUser }
@@ -42,6 +44,7 @@ export class AuthService {
     const db = openAuthDb(config.dbPath, now)
     try {
       deleteExpiredSessions(db, now())
+      new ProviderStore(db, now).importLegacyEnv()
       return new AuthService(db, config, now)
     } catch (error) {
       try { db.close() } catch { /* sin efectos adicionales */ }
@@ -51,6 +54,14 @@ export class AuthService {
 
   close() {
     this.db.close()
+  }
+
+  conversations(now = Date.now) {
+    return new ConversationStore(this.db, now)
+  }
+
+  providers(now = Date.now) {
+    return new ProviderStore(this.db, now)
   }
 
   assertSingleAdminReady() {
