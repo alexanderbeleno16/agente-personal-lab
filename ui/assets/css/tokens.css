@@ -3,24 +3,24 @@
   color-scheme: dark;
 
   /* Superficies y color base (referencia: pantalla de login) */
-  --bg: #090b0a;
-  --surface: #101411;
-  --surface-muted: #0c100d;
-  --surface-elevated: #131a15;
-  --surface-hover: #151b17;
-  --surface-active: #1a231d;
+  --bg: #191a1c;
+  --surface: #141517;
+  --surface-muted: #202124;
+  --surface-elevated: #25262a;
+  --surface-hover: #2c2e32;
+  --surface-active: #35373c;
   --overlay: rgba(0, 0, 0, 0.58);
 
   /* Bordes */
-  --border: #26302a;
-  --border-strong: #39483e;
+  --border: #34363a;
+  --border-strong: #53565d;
   --border-subtle: rgba(255, 255, 255, 0.06);
 
   /* Texto */
-  --text: #eef2ef;
-  --text-label: #d7dfda;
-  --text-muted: #9aa79f;
-  --text-subtle: #75847b;
+  --text: #f0f0f1;
+  --text-label: #dedee2;
+  --text-muted: #b1b3ba;
+  --text-subtle: #999ca5;
 
   /* Acento y estados */
   --accent: #35d07f;
@@ -77,11 +77,11 @@
   --dur-slow: 220ms;
 
   /* Dimensiones del shell */
-  --sidebar-width: 280px;
-  --sidebar-collapsed-width: 68px;
+  --sidebar-width: 248px;
+  --sidebar-collapsed-width: 64px;
   --topbar-height: 56px;
-  --content-width: 800px;
-  --composer-width: 800px;
+  --content-width: 760px;
+  --composer-width: var(--content-width);
 
   /* Capas */
   --z-sidebar: 30;

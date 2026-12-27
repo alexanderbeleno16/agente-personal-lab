@@ -20,8 +20,9 @@ function writeCollapsed(value) {
   }
 }
 
-export function initSidebar({ app, sidebar, menuButton, closeButton, collapseButton, backdrop, workspace }) {
+export function initSidebar({ app, sidebar, toggle, topbar, backdrop, workspace }) {
   const mobileQuery = globalThis.matchMedia?.('(max-width: 900px)');
+  const head = sidebar.querySelector('.sidebar-head');
   let collapsed = readCollapsed();
   let drawerOpen = false;
 
@@ -29,19 +30,29 @@ export function initSidebar({ app, sidebar, menuButton, closeButton, collapseBut
     return Boolean(mobileQuery?.matches);
   }
 
-  function applyCollapsed() {
-    app.dataset.sidebar = collapsed ? 'collapsed' : 'expanded';
-    if (collapseButton) {
-      collapseButton.replaceChildren(icon(collapsed ? 'panelLeftOpen' : 'panelLeftClose'));
-      const label = collapsed ? 'Expandir barra lateral' : 'Contraer barra lateral';
-      collapseButton.setAttribute('aria-label', label);
-      collapseButton.setAttribute('title', label);
-      collapseButton.setAttribute('aria-expanded', String(!collapsed));
+  function syncToggle() {
+    const mobile = isMobile();
+    const expanded = mobile ? drawerOpen : !collapsed;
+    app.dataset.sidebar = !mobile && collapsed ? 'collapsed' : 'expanded';
+    sidebar.inert = mobile && !drawerOpen;
+    const label = mobile
+      ? (drawerOpen ? 'Cerrar menú' : 'Abrir menú')
+      : (collapsed ? 'Expandir barra lateral' : 'Contraer barra lateral');
+    const destination = mobile && !drawerOpen ? topbar : head;
+    const restoreFocus = document.activeElement === toggle;
+    if (toggle.parentElement !== destination) {
+      if (destination === topbar) topbar.prepend(toggle);
+      else head.append(toggle);
     }
+    toggle.replaceChildren(icon(mobile ? (drawerOpen ? 'x' : 'menu') : (collapsed ? 'panelLeftOpen' : 'panelLeftClose')));
+    toggle.setAttribute('aria-label', label);
+    toggle.title = label;
+    toggle.setAttribute('aria-expanded', String(expanded));
+    if (restoreFocus) toggle.focus({ preventScroll: true });
   }
 
   function onDrawerKeydown(event) {
-    if (!drawerOpen) return;
+    if (!drawerOpen || document.querySelector('dialog:modal')) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       closeDrawer();
@@ -54,12 +65,10 @@ export function initSidebar({ app, sidebar, menuButton, closeButton, collapseBut
     if (!isMobile() || drawerOpen) return;
     drawerOpen = true;
     app.classList.add('sidebar-open');
-    if (backdrop) backdrop.hidden = false;
-    if (closeButton) closeButton.hidden = false;
-    menuButton.setAttribute('aria-expanded', 'true');
-    menuButton.setAttribute('aria-label', 'Cerrar menú');
-    if (workspace) workspace.inert = true;
-    closeButton?.focus({ preventScroll: true });
+    backdrop.hidden = false;
+    syncToggle();
+    workspace.inert = true;
+    toggle.focus({ preventScroll: true });
     document.addEventListener('keydown', onDrawerKeydown);
   }
 
@@ -67,50 +76,37 @@ export function initSidebar({ app, sidebar, menuButton, closeButton, collapseBut
     if (!drawerOpen) return;
     drawerOpen = false;
     app.classList.remove('sidebar-open');
-    if (backdrop) backdrop.hidden = true;
-    if (closeButton) closeButton.hidden = true;
-    menuButton.setAttribute('aria-expanded', 'false');
-    menuButton.setAttribute('aria-label', 'Abrir menú');
-    if (workspace) workspace.inert = false;
+    backdrop.hidden = true;
+    workspace.inert = false;
+    syncToggle();
     document.removeEventListener('keydown', onDrawerKeydown);
-    if (returnFocus && isMobile()) menuButton.focus({ preventScroll: true });
+    if (returnFocus && isMobile()) toggle.focus({ preventScroll: true });
   }
 
-  menuButton?.addEventListener('click', () => {
-    if (drawerOpen) closeDrawer();
-    else openDrawer();
-  });
-
-  closeButton?.addEventListener('click', () => closeDrawer());
-  backdrop?.addEventListener('click', () => closeDrawer());
-
-  collapseButton?.addEventListener('click', () => {
+  toggle.addEventListener('click', () => {
+    if (isMobile()) {
+      if (drawerOpen) closeDrawer();
+      else openDrawer();
+      return;
+    }
     collapsed = !collapsed;
     writeCollapsed(collapsed);
-    applyCollapsed();
+    syncToggle();
   });
+  backdrop.addEventListener('click', () => closeDrawer());
 
   sidebar.addEventListener('click', (event) => {
     if (!isMobile() || !drawerOpen) return;
     const target = event.target instanceof Element ? event.target : null;
-    const action = target?.closest('.nav-item, .logout-button, .sidebar-search');
+    const action = target?.closest('.nav-item, .logout-button');
     if (action) closeDrawer({ returnFocus: false });
   });
 
   mobileQuery?.addEventListener?.('change', () => {
     if (!isMobile()) closeDrawer({ returnFocus: false });
+    syncToggle();
   });
 
-  applyCollapsed();
-  if (closeButton) closeButton.hidden = true;
-
-  return {
-    closeDrawer,
-    isDrawerOpen: () => drawerOpen,
-    toggleCollapsed() {
-      collapsed = !collapsed;
-      writeCollapsed(collapsed);
-      applyCollapsed();
-    },
-  };
+  syncToggle();
+  return { closeDrawer };
 }

@@ -4,16 +4,18 @@ import test from 'node:test'
 
 const read = (name: string) => readFileSync(new URL(name, import.meta.url), 'utf8')
 const html = read('settings.html')
-const css = read('assets/css/settings.css')
+const css = read('assets/css/mcp-library.css')
 const script = read('assets/js/settings.js')
 
-test('chat navigation links directly to the styled MCP editor', () => {
-  const nav = read('index.html').match(/<nav\b[\s\S]*?<\/nav>/)?.[0] ?? ''
-  assert.match(nav, /href="\/settings#mcp"[\s\S]*?Servidores MCP/)
-  assert.match(html, /<section[^>]+id="mcp"/)
+test('chat navigation resolves to the integrated MCP library', () => {
+  const shell = read('index.html')
+  const nav = shell.match(/<nav\b[\s\S]*?<\/nav>/)?.[0] ?? ''
+  assert.match(nav, /href="\/mcp"[\s\S]*?Servidores MCP/)
+  assert.match(html, /<section[^>]+id="mcp-library"/)
   assert.match(css, /@media\s*\(/)
-  assert.match(html, /<link rel="stylesheet" href="\/assets\/css\/settings\.css">/)
-  assert.match(html, /<script type="module" src="\/assets\/js\/settings\.js"><\/script>/)
+  assert.match(shell, /<link rel="stylesheet" href="\/assets\/css\/settings\.css">/)
+  assert.doesNotMatch(html, /id="workspace-settings"|<select|<details/)
+  assert.match(html, /<dialog[^>]+id="mcp-edit-dialog"/)
   assert.equal(/<style[\s>]/.test(html), false)
   assert.equal(/<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?<\/script>/.test(html), false)
 })
@@ -31,6 +33,7 @@ class Element {
   addEventListener(name: string, fn: () => unknown) { this.handlers[name] = fn }
   focus() {}
   setAttribute() {}
+  querySelector() { return null }
   all(tag: string): Element[] {
     return [...(this.tag === tag ? [this] : []), ...this.children.flatMap(child => child.all(tag))]
   }
@@ -47,51 +50,43 @@ async function mount(result = 204, load = 200) {
   const requests: { path: string; init?: RequestInit }[] = []
   const fetch = async (path: string, init?: RequestInit) => {
     requests.push({ path, init })
-    return init ? new Response(null, { status: result }) : new Response(JSON.stringify({
+    return init?.method === 'POST' ? new Response(null, { status: result }) : new Response(JSON.stringify({
       config: fixture, trustedOrigins: ['https://tools.example.invalid'],
     }), { status: load })
   }
-  await new Function('document', 'fetch', `return (async () => {${script}})()` )(
-    { getElementById: (id: string) => elements[id], createElement: (tag: string) => new Element(tag) }, fetch,
+  const content = script.replaceAll('export ', '')
+  await new Function('document', 'fetch', `return (async () => {${content}\nactive = 'tools'; await load(active)})()` )(
+    { getElementById: (id: string) => elements[id], createElement: (tag: string) => new Element(tag), querySelectorAll: () => [] }, fetch,
   )
-  const submit = () => (elements.settings.handlers.submit as (event: { preventDefault(): void }) => Promise<void>)({ preventDefault() {} })
+  const submit = () => {
+    const input = elements.settings.handlers.input as (event: { target: { closest(): boolean } }) => void
+    input({ target: { closest: () => true } })
+    return (elements.settings.handlers.submit as (event: { preventDefault(): void }) => Promise<void>)({ preventDefault() {} })
+  }
   return { elements, requests, submit, payload: () => JSON.parse(String(requests.at(-1)?.init?.body)) }
 }
 
-test('renaming preserves explicit assignments and removing a server clears them for every agent', async () => {
+test('editing orchestrator tool assignments sends only that section', async () => {
   const { elements, requests, submit, payload } = await mount()
   await submit()
-  assert.deepEqual(payload(), fixture)
+  assert.equal(requests.length, 1)
+  assert.equal(elements['main-tools'].all('input')[0].value, 'search')
+  elements['main-tools'].all('input')[0].value = 'index, search'
+  await submit()
+  assert.deepEqual(payload(), { section: 'tools', value: { docs: ['index', 'search'] } })
   assert.equal(requests.at(-1)?.path, '/api/settings')
-  assert.deepEqual(requests.at(-1)?.init?.headers, { 'Content-Type': 'application/json' })
-  const id = elements.servers.all('input')[0]
-  id.value = 'library'
-  id.handlers.input()
-  await submit()
-  assert.deepEqual(payload().tools, { library: ['search'] })
-  assert.deepEqual(payload().subagents[0].tools, { library: ['read'] })
-  elements.servers.all('button')[0].handlers.click()
-  await submit()
-  assert.deepEqual(payload().endpoints, {})
-  assert.deepEqual(payload().tools, {})
-  assert.deepEqual(payload().subagents[0].tools, {})
   assert.match(elements.status.textContent, /guardados/)
 })
 
-test('new servers start unassigned; failed saves retain edits and allow retry', async () => {
+test('failed section saves retain edits and allow retry', async () => {
   const { elements, submit, payload } = await mount(400)
-  elements['add-server'].handlers.click()
-  const [, , id, url] = elements.servers.all('input')
-  id.value = 'notes'
-  id.handlers.input()
-  url.value = 'https://tools.example.invalid/notes'
+  const tools = elements['main-tools'].all('input')[0]
+  tools.value = 'lookup'
   await submit()
-  assert.equal(payload().endpoints.notes, url.value)
-  assert.deepEqual(payload().tools, fixture.tools)
-  assert.deepEqual(payload().subagents, fixture.subagents)
-  assert.equal(id.value, 'notes')
+  assert.deepEqual(payload().value, { docs: ['lookup'] })
+  assert.equal(tools.value, 'lookup')
   assert.equal(elements.save.disabled, false)
-  assert.match(elements.status.textContent, /No se pudieron guardar/)
+  assert.match(elements.status.textContent, /No se pudo guardar/)
 })
 
 test('a load error prevents saving over existing settings', async () => {
@@ -99,5 +94,21 @@ test('a load error prevents saving over existing settings', async () => {
   await submit()
   assert.equal(requests.length, 1)
   assert.equal(elements.save.disabled, true)
-  assert.match(elements.status.textContent, /No se pudieron cargar/)
+  assert.match(elements.status.textContent, /No se pudo cargar/)
+})
+
+test('imports ordinary MCP entries as disabled drafts and rejects raw secrets', () => {
+  const source = read('assets/js/mcp-editor.js').replaceAll('export ', '')
+  const parse = new Function(`${source}\nreturn importMcp`)()
+  const imported = parse(JSON.stringify({ mcpServers: {
+    docs: { url: 'https://tools.example.invalid/mcp', headers: { Authorization: '${MCP_SECRET_DOCS}' } },
+    local: { command: 'node', args: ['preinstalled.js'], env: { TOKEN: 'MCP_SECRET_LOCAL' } },
+  } }))
+  assert.equal(imported[0][1].headers.authorization, 'MCP_SECRET_DOCS')
+  assert.equal(imported[1][1].enabled, false)
+  assert.deepEqual(imported[1][1].args, ['preinstalled.js'])
+  assert.throws(() => parse('{"local":{"command":"node","env":{"TOKEN":"synthetic-raw-value"}}}'), /referencias/)
+  assert.throws(() => parse('{"local":{"command":"node","args":"not-a-list"}}'), /lista JSON/)
+  assert.throws(() => parse('{"local":{"url":"https://user:private@example.invalid/mcp"}}'), /sin credenciales/)
+  assert.throws(() => parse('{"mcpServers":{"local":{"command":"node"},"lo\\u0063al":{"command":"python"}}}'), /duplicadas/)
 })

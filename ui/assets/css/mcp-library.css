@@ -1,0 +1,108 @@
+.workspace-module { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: var(--surface-active) transparent; }
+.workspace-module:focus { outline: none; }
+.module-column { max-width: 52rem; margin: auto; }
+.module-column h1 { font-size: var(--text-xl); }
+.library {
+  max-width: 65rem;
+  margin: 0 auto;
+  padding: clamp(1rem, 4vw, 2.5rem) clamp(1rem, 4vw, 2.5rem) 3rem;
+}
+.library h1 { font-size: clamp(1.4rem, 3vw, 1.85rem); font-weight: 650; letter-spacing: -.025em; overflow-wrap: anywhere; }
+.library h2 { font-size: var(--text-base); font-weight: 630; }
+.library-header, .library-subnav, .library-controls {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2);
+}
+.library-header { margin-bottom: var(--space-4); }
+.library-controls { justify-content: flex-start; min-width: 0; }
+.library-controls input[type="search"] {
+  flex: 1; min-width: 9rem; width: min(40vw, 16rem); height: 42px; padding: 0 .85rem;
+  border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--bg); color: var(--text);
+}
+.library-primary { border-radius: var(--radius-full); background: var(--text); color: var(--bg); }
+.library-primary:hover:not(:disabled) { background: var(--text-label); }
+.library-subnav { margin-bottom: var(--space-3); }
+.library-subnav nav, .library-filters, .mcp-segments { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+.library-subnav a, .library-chip, .library-back {
+  min-height: 42px; display: inline-flex; align-items: center; padding: 0 .7rem; border: 0;
+  border-radius: var(--radius-full); background: transparent; color: var(--text-muted);
+  text-decoration: none; font-size: var(--text-sm); white-space: nowrap;
+}
+.library-subnav [aria-current], .library-chip[aria-pressed="true"], .mcp-segments [aria-pressed="true"] { background: var(--surface-hover); color: var(--text); }
+.library-subnav a:hover, .library-chip:hover, .library-row:hover { background: var(--surface-hover); color: var(--text); }
+.library-filters {
+  flex-wrap: nowrap; overflow-x: auto; padding: .2rem; margin-bottom: var(--space-5);
+  scrollbar-width: thin; scrollbar-color: var(--surface-active) transparent;
+}
+.library-filters .library-chip { min-height: 38px; }
+.library-group { margin-bottom: var(--space-6); }
+.library-group > h2 { margin: 0 0 var(--space-2) var(--space-2); }
+.library-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-6); }
+.library-row {
+  display: flex; align-items: center; gap: var(--space-1); min-width: 0;
+  padding: 0 var(--space-1); border-radius: var(--radius-md);
+}
+.library-row-link {
+  flex: 1; display: flex; align-items: center; gap: var(--space-3); min-width: 0; min-height: 58px;
+  padding: 0 var(--space-1); text-decoration: none; color: var(--text);
+}
+.library-row-copy { display: grid; min-width: 0; font-size: var(--text-md); }
+.library-row-copy > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.library-row-copy > span { color: var(--text-muted); font-size: var(--text-sm); }
+.library-mark {
+  position: relative; display: grid; place-items: center; flex: none; width: 36px; height: 36px;
+  border-radius: var(--radius-sm); background: var(--surface-elevated); color: var(--text-label);
+}
+.library-mark svg { width: 19px; height: 19px; }
+.library-mark img { position: absolute; width: 72%; height: 72%; object-fit: contain; opacity: 0; }
+.library-mark.has-image img { opacity: 1; }
+.library-mark.has-image svg { visibility: hidden; }
+.library-icon-button { text-decoration: none; }
+.library-icon-button svg, .library-back svg { width: 16px; height: 16px; }
+.library-menu { position: relative; }
+.library-menu > summary { list-style: none; }
+.library-menu > summary::-webkit-details-marker { display: none; }
+.library-menu[open] { z-index: 1; }
+.library-menu[open] > a {
+  position: absolute; top: 100%; right: 0; display: block; width: max-content;
+  padding: .65rem .8rem; background: var(--surface-elevated); color: var(--text);
+  border-radius: var(--radius-sm); text-decoration: none; box-shadow: var(--shadow-menu);
+}
+.library-menu[open] > a + a { margin-top: 2.45rem; }
+.library-menu[open] > a:hover { background: var(--surface-hover); }
+.library-back { gap: var(--space-2); padding-left: 0; margin-bottom: var(--space-4); }
+.library-hero { display: flex; gap: var(--space-4); align-items: flex-start; margin-bottom: var(--space-4); }
+.library-hero .library-mark { width: 56px; height: 56px; }
+.library-hero .library-mark svg { width: 25px; height: 25px; }
+.library-hero > div { min-width: 0; }
+.library-hero .library-controls { margin-top: var(--space-3); }
+.library-link-button { display: inline-flex; align-items: center; text-decoration: none; }
+.library-detail-section { margin-top: var(--space-6); overflow-wrap: anywhere; }
+.library-detail-section > h2 { margin-bottom: var(--space-3); }
+.library-versions { display: flex; flex-wrap: wrap; gap: var(--space-3); list-style: none; padding: 0; color: var(--text-muted); }
+.library-tool { border-top: 1px solid var(--border-subtle); padding: var(--space-3) 0; }
+.library-remove { color: var(--danger); }
+#mcp-manage > .library-controls { margin-top: var(--space-4); }
+#mcp-manage input { width: 9rem; }
+#mcp-more { margin-top: var(--space-4); }
+#mcp-catalog-status:empty { display: none; }
+.mcp-dialog {
+  width: min(36rem, calc(100% - 1.5rem)); max-height: min(85dvh, 54rem); overflow: auto;
+  padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  background: var(--bg); color: var(--text); box-shadow: var(--shadow-menu);
+}
+.mcp-dialog::backdrop { background: var(--overlay); }
+#mcp-edit-content { display: grid; gap: var(--space-2); }
+.mcp-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mcp-dialog button { white-space: normal; overflow-wrap: anywhere; }
+.mcp-dialog header { margin-bottom: var(--space-2); }
+
+@media (max-width: 900px), (min-width: 901px) and (max-width: 1150px) {
+  .library-grid { column-gap: var(--space-3); }
+}
+@media (max-width: 650px), (min-width: 901px) and (max-width: 980px) {
+  .library-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 480px) {
+  .library-header > .library-controls { flex: 1 1 100%; }
+  .library-hero { gap: var(--space-2); }
+}

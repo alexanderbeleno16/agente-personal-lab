@@ -11,7 +11,7 @@ function answerText(turn) {
     .join('\n\n');
 }
 
-export function createChatView({ messagesEl, jumpButton, toast }) {
+export function createChatView({ messagesEl, jumpButton, toast, onAction }) {
   const inner = document.createElement('div');
   inner.className = 'messages-inner';
   messagesEl.append(inner);
@@ -73,12 +73,15 @@ export function createChatView({ messagesEl, jumpButton, toast }) {
       return;
     }
 
-    const answerButton = target.closest('[data-copy-answer]');
-    if (answerButton) {
-      const turnId = answerButton.closest('.turn')?.dataset.turnId;
-      const text = answerText(latestTurns.get(turnId));
-      if (text) void copyWithFeedback(answerButton, text);
-    }
+    const button = target.closest('[data-message-action]');
+    if (!button) return;
+    const turn = latestTurns.get(button.closest('.turn')?.dataset.turnId);
+    if (!turn) return;
+    const action = button.dataset.messageAction;
+    if (action === 'copy-answer' || action === 'copy-prompt') {
+      const text = action === 'copy-answer' ? answerText(turn) : turn.prompt;
+      if (text) void copyWithFeedback(button, text);
+    } else onAction?.(action, turn);
   });
 
   jumpButton?.addEventListener('click', () => {
@@ -101,8 +104,11 @@ export function createChatView({ messagesEl, jumpButton, toast }) {
     }
 
     let appendedTurn = false;
+    let prepended = false;
+    const oldHeight = messagesEl.scrollHeight;
+    const oldTop = messagesEl.scrollTop;
 
-    for (const turn of turns) {
+    for (const [index, turn] of turns.entries()) {
       latestTurns.set(turn.id, turn);
       const previousTurn = renderedTurns.get(turn.id);
       if (previousTurn === turn) continue;
@@ -110,15 +116,21 @@ export function createChatView({ messagesEl, jumpButton, toast }) {
       if (!view) {
         view = createTurnView(turn);
         views.set(turn.id, view);
-        inner.append(view.element);
-        appendedTurn = true;
+        const next = inner.children[index];
+        inner.insertBefore(view.element, next ?? null);
+        if (next) prepended = true;
+        else appendedTurn = true;
       } else {
         view.update(turn);
       }
       renderedTurns.set(turn.id, turn);
     }
 
-    if (appendedTurn) {
+    if (prepended && !appendedTurn) {
+      messagesEl.scrollTop = oldTop + messagesEl.scrollHeight - oldHeight;
+      pinned = isNearBottom(messagesEl);
+      updateJump();
+    } else if (appendedTurn) {
       pinned = true;
       scrollToBottom();
     } else if (pinned) {

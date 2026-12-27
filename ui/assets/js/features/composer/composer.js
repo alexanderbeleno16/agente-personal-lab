@@ -15,17 +15,25 @@ export function canSubmitPrompt({ value, disabled, busy, submitting }) {
   return !disabled && !busy && !submitting && prompt.length > 0 && prompt.length <= MAX_PROMPT_LENGTH;
 }
 
-export function createComposer({ form, input, sendButton, errorNode, charCount, hint, onSubmit }) {
+export function createComposer({ form, input, sendButton, errorNode, charCount, hint, onSubmit, onCancel }) {
   let disabled = true;
   let busy = false;
   let submitting = false;
   let composing = false;
+  let stopping = false;
+  let revision = 0;
   let placeholder = 'Escribe un mensaje…';
   const finePointer = globalThis.matchMedia?.('(hover: hover) and (pointer: fine)')?.matches ?? true;
 
   function resize() {
+    const previousHeight = input.style.height;
     input.style.height = 'auto';
-    const next = Math.min(input.scrollHeight, MAX_HEIGHT);
+    const measured = input.scrollHeight;
+    if (!measured) {
+      input.style.height = previousHeight;
+      return;
+    }
+    const next = Math.min(measured, MAX_HEIGHT);
     input.style.height = `${Math.max(28, next)}px`;
     input.style.overflowY = input.scrollHeight > MAX_HEIGHT ? 'auto' : 'hidden';
   }
@@ -51,29 +59,33 @@ export function createComposer({ form, input, sendButton, errorNode, charCount, 
     input.disabled = disabled;
     input.placeholder = disabled ? placeholder : 'Escribe un mensaje…';
     const canSend = canSubmitPrompt({ value: input.value, disabled, busy, submitting });
-    sendButton.disabled = !canSend;
+    const canStop = busy && Boolean(onCancel);
+    sendButton.disabled = canStop ? stopping : !canSend;
     sendButton.classList.toggle('is-loading', submitting);
-    sendButton.setAttribute('aria-label', submitting ? 'Enviando mensaje' : 'Enviar mensaje');
-    sendButton.setAttribute('aria-busy', submitting ? 'true' : 'false');
+    sendButton.classList.toggle('is-stopping', canStop);
+    sendButton.setAttribute('aria-label', canStop ? 'Detener respuesta' : submitting ? 'Enviando mensaje' : 'Enviar mensaje');
+    sendButton.setAttribute('aria-busy', submitting || stopping ? 'true' : 'false');
     if (hint) {
-      hint.textContent = busy ? 'Generando respuesta…' : 'Personal AI es local. La conversación no se guarda todavía.';
+      hint.hidden = !busy;
+      hint.textContent = busy ? 'Generando respuesta…' : '';
     }
   }
 
   async function submit() {
     if (!canSubmitPrompt({ value: input.value, disabled, busy, submitting })) return;
     const prompt = input.value.trim();
+    const submittedRevision = revision;
     if (!prompt) return;
     submitting = true;
     setError('');
     refresh();
     try {
       const result = await onSubmit(prompt);
-      if (result?.ok) {
+      if (result?.ok && submittedRevision === revision) {
         input.value = '';
         resize();
         setError('');
-      } else if (result?.silent) {
+      } else if (result?.silent || submittedRevision !== revision) {
         setError('');
       } else {
         setError(result?.error || 'No se pudo enviar el mensaje.');
@@ -88,10 +100,16 @@ export function createComposer({ form, input, sendButton, errorNode, charCount, 
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    void submit();
+    if (busy && onCancel) {
+      if (stopping) return;
+      stopping = true;
+      refresh();
+      void onCancel().catch(error => setError(error.message)).finally(() => { stopping = false; refresh(); });
+    } else void submit();
   });
 
   input.addEventListener('input', () => {
+    revision++;
     if (!errorNode?.hidden) setError('');
     resize();
     refresh();
@@ -122,6 +140,7 @@ export function createComposer({ form, input, sendButton, errorNode, charCount, 
   refresh();
 
   return {
+    resize,
     focus() {
       if (!disabled) input.focus({ preventScroll: true });
     },
@@ -135,12 +154,14 @@ export function createComposer({ form, input, sendButton, errorNode, charCount, 
       return input.value;
     },
     setValue(value) {
+      revision++;
       input.value = String(value ?? '');
       setError('');
       resize();
       refresh();
     },
     clear() {
+      revision++;
       input.value = '';
       setError('');
       resize();

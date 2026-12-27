@@ -12,6 +12,8 @@
 <link rel="stylesheet" href="/assets/css/layout.css">
 <link rel="stylesheet" href="/assets/css/components.css">
 <link rel="stylesheet" href="/assets/css/chat.css">
+<link rel="stylesheet" href="/assets/css/settings.css">
+<link rel="stylesheet" href="/assets/css/mcp-library.css">
 </head>
 <body>
 <a class="skip-link" href="#composer-input">Saltar al compositor</a>
@@ -26,69 +28,83 @@
         <span class="brand-mark" aria-hidden="true"></span>
         <span class="brand-name">Personal AI</span>
       </a>
-      <button class="icon-button sidebar-collapse-button" id="sidebar-collapse" type="button" data-icon="panelLeftClose" aria-label="Contraer barra lateral" title="Contraer barra lateral"></button>
-      <button class="icon-button sidebar-close-button" id="sidebar-close" type="button" data-icon="x" aria-label="Cerrar menú" hidden></button>
+      <button class="icon-button" id="sidebar-toggle" type="button" data-icon="panelLeftClose" aria-controls="sidebar" aria-label="Contraer barra lateral"></button>
     </div>
 
-    <button class="new-chat" id="new-chat" type="button" title="Nuevo chat" aria-label="Nuevo chat">
-      <span data-icon="plus"></span>
+  <button class="new-chat" id="new-chat" type="button" title="Nuevo chat" aria-label="Nuevo chat">
+      <span data-icon="compose"></span>
       <span class="new-chat-label">Nuevo chat</span>
-    </button>
+  </button>
+  <button class="new-chat history-search" id="search-chats" type="button" title="Buscar chats" aria-label="Buscar chats">
+    <span data-icon="search"></span><span class="new-chat-label">Buscar chats</span>
+  </button>
 
     <div class="sidebar-body">
       <nav class="sidebar-nav" aria-label="Navegación principal">
-        <section class="sidebar-section" aria-labelledby="conversations-heading">
-          <h2 class="sidebar-heading" id="conversations-heading">Conversaciones</h2>
-          <input class="sidebar-search" id="sidebar-search" type="search" placeholder="Buscar · Próximamente" aria-label="Buscar conversaciones (próximamente)" disabled>
-          <p class="sidebar-empty">El historial persistente y la búsqueda llegarán próximamente.</p>
-        </section>
-
         <section class="sidebar-section" aria-labelledby="workspace-heading">
           <h2 class="sidebar-heading" id="workspace-heading">Espacio de trabajo</h2>
           <div class="nav-list">
-            <a class="nav-item" href="/settings#subagents" data-admin-only hidden>
+            <a class="nav-item" href="/orchestrator" data-admin-only hidden title="Orquestador" aria-label="Orquestador">
+              <span data-icon="spark"></span><span>Orquestador</span>
+            </a>
+            <a class="nav-item" href="/agents" data-admin-only hidden title="Agentes" aria-label="Agentes">
               <span data-icon="bot"></span>
               <span>Agentes</span>
             </a>
-            <a class="nav-item" href="/settings#mcp" data-admin-only hidden>
+            <a class="nav-item" href="/mcp" data-admin-only hidden title="Servidores MCP" aria-label="Servidores MCP">
               <span data-icon="plug"></span>
               <span>Servidores MCP</span>
             </a>
-            <div class="nav-pending" aria-disabled="true" title="Próximamente">
+            <a class="nav-item" href="/tools" data-admin-only hidden title="Herramientas" aria-label="Herramientas">
+              <span data-icon="tool"></span><span>Herramientas</span>
+            </a>
+            <a class="nav-item" href="/memory" aria-label="Memoria, próximamente" title="Memoria · Próximamente">
               <span data-icon="brain"></span>
               <span>Memoria</span>
               <span class="nav-badge">Próximamente</span>
-            </div>
-            <a class="nav-item" href="/settings" data-admin-only hidden>
-              <span data-icon="settings"></span>
-              <span>Configuración</span>
+            </a>
+            <a class="nav-item" href="/models" data-admin-only hidden title="Modelos" aria-label="Modelos">
+              <span data-icon="spark"></span><span>Modelos</span>
             </a>
           </div>
         </section>
       </nav>
+      <section class="sidebar-section conversation-history" aria-labelledby="conversations-heading">
+        <h2 class="sidebar-heading" id="conversations-heading">Conversaciones recientes</h2>
+        <div id="history-list"></div>
+        <button class="history-more" id="history-more" type="button" hidden>Ver más</button>
+      </section>
 
       <div class="sidebar-footer">
-        <div class="profile-card" aria-live="polite">
+        <details class="profile-menu" id="profile-menu">
+        <summary class="profile-card" aria-label="Menú de cuenta" title="Menú de cuenta">
           <span class="avatar" id="profile-avatar" aria-hidden="true">?</span>
           <span class="profile-text">
             <span class="profile-name" id="profile-name">Personal AI</span>
             <span class="profile-username" id="profile-username">Cargando sesión…</span>
           </span>
-        </div>
+        </summary>
+        <div class="profile-actions">
+        <a class="nav-item" href="/settings" data-admin-only hidden title="Configuración" aria-label="Configuración">
+          <span data-icon="settings"></span><span>Configuración</span>
+        </a>
         <form id="app-logout" method="post" action="/auth/logout">
           <button class="logout-button" type="submit" title="Cerrar sesión" aria-label="Cerrar sesión">
             <span class="logout-icon" data-icon="logout"></span>
             <span class="logout-label">Cerrar sesión</span>
           </button>
         </form>
+        </div>
+        </details>
       </div>
     </div>
   </aside>
 
-  <div class="workspace" id="workspace">
-    <header class="topbar" role="banner">
-      <button class="icon-button menu-button" id="menu-button" type="button" data-icon="menu" aria-label="Abrir menú" aria-controls="sidebar" aria-expanded="false"></button>
+  <div class="workspace" id="workspace" data-view="welcome">
+    <header class="topbar" id="topbar">
       <div class="topbar-title" id="conversation-title">Personal AI</div>
+      <details class="system-status">
+        <summary class="icon-button" aria-label="Estado del sistema" title="Estado del sistema" data-icon="status"></summary>
       <div class="topbar-status" role="status" aria-live="polite" aria-label="Estado del sistema">
         <span class="status-chip" id="connection-chip" data-state="connecting" title="Estado de la conexión SSE con el servidor">
           <span class="status-dot" aria-hidden="true"></span>
@@ -101,29 +117,28 @@
           <span id="agent-label">Iniciando</span>
         </span>
       </div>
+      </details>
       <div class="topbar-actions">
-        <button class="icon-button" id="header-new-chat" type="button" data-icon="plus" aria-label="Nuevo chat" title="Nuevo chat"></button>
+        <button class="icon-button" id="activity-toggle" type="button" aria-controls="activity-panel" aria-expanded="false" aria-label="Mostrar actividad" title="Actividad"><span data-icon="tool"></span></button>
       </div>
     </header>
 
     <main class="main" id="main" tabindex="-1">
       <section class="welcome-view" id="welcome-view" aria-labelledby="welcome-title">
         <div class="welcome">
-          <span class="brand-mark welcome-mark" aria-hidden="true"></span>
           <p class="welcome-greeting" id="welcome-greeting">Hola</p>
           <h1 class="welcome-title" id="welcome-title">¿En qué puedo ayudarte?</h1>
-          <p class="welcome-subtitle">Tu asistente personal y privado. Elige una idea para empezar o escribe tu propia pregunta.</p>
-          <div class="suggestions" id="suggestions" aria-label="Sugerencias de tareas"></div>
-          <p class="welcome-hint">Las sugerencias rellenan el mensaje; tú decides cuándo enviarlo.</p>
         </div>
       </section>
 
       <section class="chat-view" id="chat-view" hidden aria-label="Conversación">
+        <div class="chat-history-controls">
+          <a id="chat-origin" data-module-link hidden>Ver conversación original</a>
+          <button class="history-more" id="older-messages" type="button" hidden>Cargar mensajes anteriores</button>
+        </div>
         <div class="messages" id="messages" role="region" aria-label="Mensajes de la conversación" tabindex="0"></div>
         <button class="jump-latest" id="jump-latest" type="button" hidden>Ir al final ↓</button>
       </section>
-    </main>
-
     <div class="composer-region" id="composer-region">
       <div class="notice-region" id="notice-region" hidden></div>
       <div class="composer-inner">
@@ -132,8 +147,13 @@
           <div class="composer-box">
             <textarea class="composer-input" id="composer-input" rows="1" maxlength="8000" placeholder="Preparando asistente…" autocomplete="off" autocapitalize="sentences" enterkeyhint="enter" spellcheck="true" disabled></textarea>
             <div class="composer-actions">
+              <button class="model-selector" id="model-selector" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="model-picker-dialog" title="Elegir modelo">
+                <span data-icon="spark"></span>
+                <span class="model-selector-label" id="model-selector-label">Modelo</span>
+              </button>
               <button class="send-button" id="send-button" type="submit" aria-label="Enviar mensaje" disabled>
-                <span data-icon="send"></span>
+                 <span class="send-icon" data-icon="send"></span>
+                 <span class="stop-icon" data-icon="stop"></span>
               </button>
             </div>
           </div>
@@ -141,13 +161,28 @@
           <div class="composer-meta">
             <span class="composer-meta-left">
               <span class="char-count" id="char-count" hidden></span>
-              <span class="composer-meta-hint" id="composer-hint">Personal AI es local. La conversación no se guarda todavía.</span>
+              <span class="composer-meta-hint" id="composer-hint" hidden></span>
             </span>
           </div>
         </form>
       </div>
     </div>
+    </main>
+    <!-- workspace-settings -->
+    <main class="workspace-module settings-section" id="pending-module" aria-labelledby="pending-title" hidden tabindex="-1">
+      <h1 id="pending-title"></h1>
+      <p class="settings-description">Esta sección todavía no está disponible.</p>
+    </main>
   </div>
+  <aside class="activity-panel" id="activity-panel" aria-label="Actividad del agente" hidden>
+    <div class="activity-panel-head">
+      <h2>Actividad</h2>
+      <button class="icon-button" id="activity-close" type="button" aria-label="Cerrar actividad" data-icon="x"></button>
+    </div>
+    <p id="activity-status" role="status">Sin actividad todavía.</p>
+    <div id="activity-list"></div>
+    <p class="activity-context">Uso y compactación del contexto: próximamente.</p>
+  </aside>
 </div>
 
 <dialog class="dialog" id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-body">
@@ -158,6 +193,46 @@
       <button class="button button--ghost" id="confirm-cancel" type="button">Cancelar</button>
       <button class="button button--primary" id="confirm-accept" type="button">Confirmar</button>
     </div>
+  </div>
+</dialog>
+
+<dialog class="dialog history-dialog" id="chat-search-dialog" aria-labelledby="chat-search-title">
+  <div class="dialog-content">
+    <div class="history-dialog-heading">
+      <h2 class="dialog-title" id="chat-search-title">Buscar chats</h2>
+      <button type="button" class="icon-button" data-close-search aria-label="Cerrar" data-icon="x"></button>
+    </div>
+    <input id="chat-search" type="search" aria-label="Buscar en las conversaciones" placeholder="Buscar por título o mensaje" maxlength="120">
+    <div class="history-filter" aria-label="Estado de las conversaciones">
+      <button type="button" class="button button--ghost" id="search-recent" aria-pressed="true">Recientes</button>
+      <button type="button" class="button button--ghost" id="search-archived" aria-pressed="false">Archivados</button>
+    </div>
+    <div id="chat-search-results" class="history-results"></div>
+    <button type="button" class="history-more" id="search-more" hidden>Ver más resultados</button>
+  </div>
+</dialog>
+
+<dialog class="dialog history-dialog" id="chat-edit-dialog" aria-labelledby="chat-edit-title">
+  <form class="dialog-content" id="chat-edit-form">
+    <h2 class="dialog-title" id="chat-edit-title"></h2>
+    <textarea id="chat-edit-value" required></textarea>
+    <p class="dialog-body" id="chat-edit-status" role="status"></p>
+    <div class="dialog-actions">
+      <button type="button" class="button button--ghost" id="chat-edit-cancel">Cancelar</button>
+      <button type="submit" class="button button--primary" id="chat-edit-save">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="dialog model-picker-dialog" id="model-picker-dialog" aria-labelledby="model-picker-title">
+  <div class="dialog-content model-picker-content">
+    <div class="history-dialog-heading">
+      <h2 class="dialog-title" id="model-picker-title">Elegir modelo</h2>
+      <button type="button" class="icon-button" id="model-picker-close" aria-label="Cerrar" data-icon="x"></button>
+    </div>
+    <input id="model-picker-search" type="search" aria-label="Buscar modelos" placeholder="Buscar por modelo o proveedor" maxlength="120" autocomplete="off" spellcheck="false">
+    <div id="model-picker-list" class="model-picker-list" aria-label="Modelos disponibles"></div>
+    <p class="settings-description model-picker-status" id="model-picker-status" role="status"></p>
   </div>
 </dialog>
 

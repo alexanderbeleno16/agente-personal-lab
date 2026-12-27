@@ -1,80 +1,119 @@
-<!doctype html>
-<html lang="es" data-theme="dark">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark light">
-<meta name="theme-color" content="#090b0a">
-<title>Ajustes · Personal AI</title>
-<link rel="icon" type="image/svg+xml" href="/assets/img/brand/favicon.svg">
-<link rel="stylesheet" href="/assets/css/tokens.css">
-<link rel="stylesheet" href="/assets/css/settings.css">
-</head>
-<body>
-<main class="settings-shell">
-  <nav class="topnav" aria-label="Navegación de ajustes">
-    <a class="back-link" href="/">← Volver al chat</a>
-    <div class="topnav-actions">
-      <a class="nav-link" href="#mcp">Servidores MCP ↓</a>
-      <form method="post" action="/auth/logout">
-        <button class="logout-button" type="submit">Cerrar sesión</button>
-      </form>
-    </div>
-  </nav>
-
-  <header class="page-head">
-    <div class="brand-row">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <span class="eyebrow">Personal AI / Configuración</span>
-    </div>
-    <h1>Ajustes personales</h1>
-    <p class="muted">Configura los servidores, las herramientas y las instrucciones de tu agente. Estos ajustes no cambian la solución ni COROS.</p>
-  </header>
-
-  <noscript><p class="empty">Activa JavaScript para editar los ajustes.</p></noscript>
-
-  <form id="settings">
-    <fieldset id="editor" disabled aria-label="Ajustes del agente">
-      <section id="mcp" class="card" aria-labelledby="mcp-title">
-        <div class="bar">
-          <h2 id="mcp-title">Servidores MCP</h2>
-          <button type="button" id="add-server">+ Añadir servidor</button>
-        </div>
-        <p class="muted">Usa una URL Streamable HTTP de un origen HTTPS autorizado, sin credenciales, parámetros ni fragmentos. No incluyas secretos.</p>
-        <details>
-          <summary>Orígenes autorizados</summary>
-          <p id="origins" class="muted">Consultando los orígenes…</p>
-        </details>
-        <div id="servers" class="stack"></div>
-        <p class="muted">Si cambias un identificador, se conservan sus asignaciones. Si eliminas un servidor, también se eliminan sus asignaciones.</p>
+<main class="workspace-module settings-content" id="settings-content" aria-label="Administración de Personal AI" hidden tabindex="-1">
+  <form class="module-column" id="settings" novalidate hidden>
+    <fieldset id="editor" disabled>
+      <section class="settings-section" id="general">
+        <h1>Configuración</h1>
+        <dl class="settings-facts">
+          <div><dt>Cuenta</dt><dd id="settings-account"></dd></div>
+          <div><dt>Inferencia</dt><dd>Proveedores configurables</dd></div>
+          <div><dt>Conversaciones</dt><dd>Historial privado por cuenta</dd></div>
+        </dl>
       </section>
-
-      <section id="principal" class="card" aria-labelledby="main-title">
-        <h2 id="main-title">Agente principal</h2>
-        <label>Instrucciones<textarea id="prompt" rows="4" maxlength="8000" required></textarea></label>
-        <p class="muted" id="assignment-help">Escribe los nombres exactos de las herramientas separados por comas. Deja el campo vacío para no asignar ninguna herramienta de ese servidor.</p>
-        <div id="main-tools" class="stack"></div>
+      <section class="settings-section" id="principal" hidden>
+        <h1>Orquestador</h1>
+        <label>Instrucciones<textarea id="prompt" rows="7" maxlength="8000" required></textarea></label>
       </section>
-
-      <section class="card" aria-labelledby="subagent-title">
-        <div class="bar">
-          <h2 id="subagent-title">Subagentes</h2>
-          <button type="button" id="add-agent">+ Añadir subagente</button>
-        </div>
-        <p class="muted">Cada subagente tiene sus propias instrucciones y herramientas MCP.</p>
-        <div id="subagents" class="stack"></div>
+      <section class="settings-section" id="agents" hidden>
+        <div class="settings-bar"><h1>Agentes</h1><button class="settings-button" id="add-agent" type="button">Añadir subagente</button></div>
+        <div class="settings-stack" id="subagents"></div>
+      </section>
+      <section class="settings-section" id="tools" hidden>
+        <h1>Herramientas</h1>
+        <p class="settings-description">Puedes asignar herramientas descubiertas desde cada integración. Aquí se conservan también las asignaciones manuales.</p>
+        <div class="settings-stack" id="main-tools"></div>
       </section>
     </fieldset>
-
-    <footer class="save-bar">
-      <div>
-        <p id="status" role="status">Cargando ajustes…</p>
-        <p class="muted">Al guardar se inicia una conversación nueva en el chat principal.</p>
-      </div>
-      <button class="primary" id="save" type="submit" disabled>Guardar ajustes</button>
+    <footer class="settings-footer">
+      <p id="status" role="status"></p>
+      <button id="settings-retry" class="settings-button" type="button" hidden>Reintentar</button>
+      <button class="settings-button settings-primary" id="save" type="submit" hidden disabled>Guardar cambios</button>
     </footer>
   </form>
+
+  <section class="library" id="mcp-library" aria-label="Servidores MCP" hidden>
+    <div id="mcp-browse">
+      <header class="library-header">
+        <h1>Servidores MCP</h1>
+        <div class="library-controls">
+          <input id="mcp-search" type="search" placeholder="Buscar integraciones" aria-label="Buscar integraciones" maxlength="120">
+          <button class="settings-button library-primary" type="button" id="mcp-add">Añadir</button>
+        </div>
+      </header>
+      <div class="library-subnav">
+        <nav aria-label="Biblioteca MCP">
+          <a data-module-link href="/mcp" id="mcp-explore">Explorar</a>
+          <a data-module-link href="/mcp?tab=installed" id="mcp-installed">Instalados</a>
+        </nav>
+        <a data-module-link class="library-manage" href="/mcp?manage=1">Gestionar catálogo</a>
+      </div>
+      <div class="library-filters" id="mcp-categories" aria-label="Categorías"></div>
+      <p id="mcp-catalog-status" class="settings-description" role="status"></p>
+      <div id="mcp-items"></div>
+      <button class="settings-button" type="button" id="mcp-more" hidden>Cargar más</button>
+    </div>
+    <div id="mcp-detail" hidden></div>
+    <div id="mcp-manage" hidden></div>
+    <dialog class="mcp-dialog" id="mcp-edit-dialog" aria-labelledby="mcp-edit-title">
+      <header class="settings-bar">
+        <h2 id="mcp-edit-title">Añadir servidor</h2>
+        <button class="icon-button" type="button" id="mcp-close" data-icon="x" aria-label="Cerrar"></button>
+      </header>
+      <div id="mcp-edit-content"></div>
+      <p class="settings-description" id="mcp-edit-status" role="status"></p>
+    </dialog>
+  </section>
+
+  <section class="models-view" id="models-view" aria-label="Proveedores y modelos" hidden>
+    <div class="library-header">
+      <h1>Modelos</h1>
+      <div class="library-controls">
+        <button class="settings-button library-primary" type="button" id="provider-add">Añadir proveedor</button>
+      </div>
+    </div>
+    <p id="models-status" class="settings-description" role="status"></p>
+    <div id="providers-list" class="models-providers"></div>
+    <section class="models-pending" aria-labelledby="models-pending-title">
+      <h2 id="models-pending-title">Preparado para próximas etapas</h2>
+      <div class="models-pending-grid">
+        <article class="models-pending-card">
+          <h3>Inferencia en navegador <span class="model-badge model-badge--plain">Pendiente</span></h3>
+          <p class="settings-description">WebGPU y WASM se documentan como preparación futura. Esta etapa no ejecuta modelos en el navegador ni envía credenciales al cliente.</p>
+        </article>
+        <article class="models-pending-card">
+          <h3>Hugging Face <span class="model-badge model-badge--plain">Pendiente</span></h3>
+          <p class="settings-description">La descarga y ejecución desde Hugging Face requieren cuotas de almacenamiento, integridad, licencias y consentimiento explícito. No se descargan modelos en esta etapa.</p>
+        </article>
+      </div>
+    </section>
+
+    <dialog class="mcp-dialog models-dialog" id="provider-dialog" aria-labelledby="provider-title">
+      <form id="provider-form" novalidate>
+        <header class="settings-bar">
+          <h2 id="provider-title">Añadir proveedor</h2>
+          <button class="icon-button" type="button" id="provider-close" data-icon="x" aria-label="Cerrar"></button>
+        </header>
+        <div class="models-form-grid" id="provider-fields"></div>
+        <p class="settings-description models-form-error" id="provider-error" role="alert"></p>
+        <footer class="models-dialog-actions">
+          <button class="settings-button" type="button" id="provider-cancel">Cancelar</button>
+          <button class="settings-button settings-primary" type="submit" id="provider-save">Guardar proveedor</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog class="mcp-dialog models-dialog" id="model-dialog" aria-labelledby="model-title">
+      <form id="model-form" novalidate>
+        <header class="settings-bar">
+          <h2 id="model-title">Añadir modelo</h2>
+          <button class="icon-button" type="button" id="model-close" data-icon="x" aria-label="Cerrar"></button>
+        </header>
+        <div class="models-form-grid" id="model-fields"></div>
+        <p class="settings-description models-form-error" id="model-error" role="alert"></p>
+        <footer class="models-dialog-actions">
+          <button class="settings-button" type="button" id="model-cancel">Cancelar</button>
+          <button class="settings-button settings-primary" type="submit" id="model-save">Guardar modelo</button>
+        </footer>
+      </form>
+    </dialog>
+  </section>
 </main>
-<script type="module" src="/assets/js/settings.js"></script>
-</body>
-</html>

@@ -1,195 +1,174 @@
-const $ = (id) => document.getElementById(id)
-const make = (tag, text = '', props = {}) => Object.assign(document.createElement(tag), { textContent: text }, props)
-const button = (text, action) => {
-  const node = make('button', text, { type: 'button', className: 'remove' })
-  node.addEventListener('click', action)
-  return node
-}
-function field(text, control) {
-  const label = make('label')
-  const caption = make('span', text)
-  label.append(caption, control)
-  return { label, caption }
-}
-const identifier = (value) => make('input', '', {
-  value, required: true, maxLength: 24, pattern: '[a-z][a-z0-9_]{0,23}',
-  title: 'Empieza con una letra minúscula. Usa solo minúsculas, números o guiones bajos.',
-  autocapitalize: 'none', spellcheck: false,
-})
-const empty = (text) => make('p', text, { className: 'empty' })
-const servers = []
-const agents = []
-const main = { tools: new Map(), list: $('main-tools') }
-const targets = () => [main, ...agents]
-const assigned = (tools, id) => Object.hasOwn(tools, id) ? tools[id] : []
-let loaded = false
+const $ = id => document.getElementById(id)
+const panels = { general: 'general', principal: 'principal', subagents: 'agents', tools: 'tools' }
+const form = $('settings')
+let active = ''
+let generation = 0
+let read
+let dirty = false
 let saving = false
+let saved
 
-function status(text, kind = '') {
-  $('status').textContent = text
-  $('status').className = kind
+function make(tag, content = '', props = {}) {
+  return Object.assign(document.createElement(tag), { textContent: content }, props)
 }
 
-function renderLists() {
-  $('servers').replaceChildren(...(servers.length ? servers.map(server => server.row) : [empty('No hay servidores MCP. Añade uno para poder asignar sus herramientas.')] ))
-  $('subagents').replaceChildren(...(agents.length ? agents.map(agent => agent.card) : [empty('No hay subagentes configurados.')] ))
-  for (const target of targets()) {
-    target.list.replaceChildren(...(servers.length ? servers.map(server => target.tools.get(server).label) : [empty('Añade un servidor MCP para asignar herramientas.')] ))
-  }
-  $('add-server').disabled = servers.length >= 8
-  $('add-agent').disabled = agents.length >= 8
+function field(title, input) {
+  const label = make('label')
+  label.append(make('span', title), input)
+  return label
 }
 
-function assignment(target, server, names = []) {
-  const input = make('input', '', { value: names.join(', '), placeholder: 'Ej.: buscar, leer', spellcheck: false, autocapitalize: 'none' })
-  input.setAttribute('aria-describedby', 'assignment-help')
-  const label = field(`Herramientas de ${server.id.value || 'servidor sin identificar'}`, input)
-  target.tools.set(server, { ...label, input })
-}
-
-function addServer(name = '', address = '') {
-  const id = identifier(name)
-  const url = make('input', '', { type: 'url', value: address, required: true, maxLength: 512, placeholder: 'https://servidor.example/mcp', spellcheck: false })
-  const row = make('div', '', { className: 'row' })
-  const server = { id, url, row }
-  const remove = button('Eliminar servidor', () => {
-    const index = servers.indexOf(server)
-    servers.splice(index, 1)
-    for (const target of targets()) target.tools.delete(server)
-    renderLists()
-    ;(servers[index]?.id ?? $('add-server')).focus()
+function assignments(container, installed, selected) {
+  const fields = installed.map(id => {
+    const input = make('input', '', { value: (selected[id] ?? []).join(', '), placeholder: 'Nombres separados por comas' })
+    container.append(field(id, input))
+    return [id, input]
   })
-  id.addEventListener('input', () => {
-    for (const target of targets()) {
-      target.tools.get(server).caption.textContent = `Herramientas de ${id.value || 'servidor sin identificar'}`
-    }
-  })
-  row.append(field('Identificador', id).label, field('URL del servidor', url).label, remove)
-  servers.push(server)
-  return server
+  if (!fields.length) container.append(make('p', 'Aún no hay servidores MCP instalados.', { className: 'settings-description' }))
+  return () => Object.fromEntries(fields.flatMap(([id, input]) => {
+    const names = input.value.split(',').map(name => name.trim()).filter(Boolean)
+    return names.length ? [[id, names]] : []
+  }))
 }
 
-function addAgent(config = { name: '', description: '', prompt: '', tools: {} }) {
-  const name = identifier(config.name)
-  const description = make('input', '', { value: config.description, required: true, maxLength: 500 })
-  const prompt = make('textarea', '', { value: config.prompt, required: true, maxLength: 8000, rows: 3 })
-  const card = make('fieldset', '', { className: 'subagent' })
-  const legend = make('legend', config.name || 'Nuevo subagente')
-  const list = make('div', '', { className: 'stack' })
-  const agent = { name, description, prompt, card, list, tools: new Map() }
-  for (const server of servers) assignment(agent, server, assigned(config.tools, server.id.value))
-  name.addEventListener('input', () => { legend.textContent = name.value || 'Nuevo subagente' })
-  card.append(legend, field('Identificador del subagente', name).label, field('Descripción', description).label,
-    field('Instrucciones', prompt).label, list, button('Eliminar subagente', () => {
-      const index = agents.indexOf(agent)
-      agents.splice(index, 1)
-      renderLists()
-      ;(agents[index]?.name ?? $('add-agent')).focus()
-    }))
-  agents.push(agent)
-  return agent
-}
-
-$('add-server').addEventListener('click', () => {
-  if (!loaded || saving || servers.length >= 8) return
-  const server = addServer()
-  for (const target of targets()) assignment(target, server)
-  renderLists()
-  server.id.focus()
-})
-$('add-agent').addEventListener('click', () => {
-  if (!loaded || saving || agents.length >= 8) return
-  const agent = addAgent()
-  renderLists()
-  agent.name.focus()
-})
-
-function unique(inputs, message) {
-  const names = new Set()
-  for (const input of inputs) {
-    if (names.has(input.value)) { input.focus(); throw new Error(message) }
-    names.add(input.value)
+function showAgents(config, installed) {
+  const container = $('subagents')
+  container.replaceChildren()
+  const cards = []
+  function updateAdd() { $('add-agent').disabled = cards.length >= 8 }
+  function add(agent = { name: '', description: '', prompt: '', tools: {} }) {
+    if (cards.length >= 8) return
+    const card = make('fieldset', '', { className: 'subagent' })
+    const name = make('input', '', { value: agent.name, required: true, maxLength: 24, pattern: '[a-z][a-z0-9_]{0,23}' })
+    const description = make('input', '', { value: agent.description, required: true, maxLength: 500 })
+    const prompt = make('textarea', '', { value: agent.prompt, required: true, maxLength: 8000, rows: 4 })
+    const list = make('div', '', { className: 'settings-stack' })
+    const tools = assignments(list, installed, agent.tools)
+    const remove = make('button', 'Eliminar subagente', { type: 'button', className: 'settings-button' })
+    const item = { value: () => ({ name: name.value, description: description.value, prompt: prompt.value, tools: tools() }) }
+    remove.addEventListener('click', () => { cards.splice(cards.indexOf(item), 1); card.remove(); updateAdd(); changed() })
+    card.append(make('legend', agent.name || 'Nuevo subagente'), field('Identificador', name), field('Descripción', description),
+      field('Instrucciones', prompt), list, remove)
+    container.append(card)
+    cards.push(item)
+    updateAdd()
   }
+  config.subagents.forEach(add)
+  updateAdd()
+  $('add-agent').onclick = () => { add(); changed() }
+  return () => cards.map(card => card.value())
 }
 
-function toolsFor(target, reservedNames = []) {
-  const used = new Set(reservedNames)
-  const entries = []
-  for (const [server, { input }] of target.tools) {
-    if (!input.value.trim()) continue
-    const names = input.value.split(',').map(name => name.trim())
-    if (names.length > 32 || names.some(name => !/^[A-Za-z0-9_.-]{1,64}$/.test(name)) ||
-        new Set(names).size !== names.length || names.some(name => used.has(name))) {
-      input.focus()
-      throw new Error('Introduce hasta 32 nombres válidos por servidor, sin nombres repetidos dentro del mismo agente ni conflictos con los identificadores de subagentes en el principal.')
-    }
-    for (const name of names) used.add(name)
-    entries.push([server.id.value, names])
-  }
-  return Object.fromEntries(entries)
+function changed() {
+  dirty = true
+  $('save').hidden = false
+  $('save').disabled = saving || !read
 }
 
-function payload() {
-  unique(servers.map(server => server.id), 'Los identificadores de servidor deben ser únicos.')
-  unique(agents.map(agent => agent.name), 'Los identificadores de subagente deben ser únicos.')
-  return {
-    prompt: $('prompt').value,
-    endpoints: Object.fromEntries(servers.map(({ id, url }) => [id.value, url.value])),
-    tools: toolsFor(main, agents.map(agent => agent.name.value)),
-    subagents: agents.map(agent => ({ name: agent.name.value, description: agent.description.value, prompt: agent.prompt.value, tools: toolsFor(agent) })),
-  }
-}
-
-$('settings').addEventListener('submit', async (event) => {
-  event.preventDefault()
-  if (!loaded || saving) return
-  let config
-  try { config = payload() }
-  catch (error) { status(error.message, 'error'); return }
-  saving = $('editor').disabled = $('save').disabled = true
-  status('Guardando ajustes…')
+async function load(view) {
+  const version = ++generation
+  read = undefined
+  dirty = false
+  $('save').hidden = $('save').disabled = $('settings-retry').hidden = $('editor').disabled = true
+  $('status').textContent = 'Cargando…'
   try {
-    const response = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(config) })
-    if (response.status === 401) {
-      location.assign('/auth/login?next=%2Fsettings')
-      throw new Error('La sesión ha caducado.')
+    const response = await fetch('/api/settings', { cache: 'no-store' })
+    if (response.status === 401) location.assign(`/auth/login?next=${encodeURIComponent(location.pathname)}`)
+    if (!response.ok) throw new Error()
+    const { config } = await response.json()
+    if (generation !== version) return
+    const installed = [...Object.keys(config.endpoints), ...Object.keys(config.mcpServers ?? {})]
+    if (view === 'principal') {
+      $('prompt').value = config.prompt
+      read = () => ['prompt', $('prompt').value]
+    } else if (view === 'subagents') {
+      const agents = showAgents(config, installed)
+      read = () => ['subagents', agents()]
+    } else if (view === 'tools') {
+      const list = $('main-tools')
+      list.replaceChildren()
+      const tools = assignments(list, installed, config.tools)
+      read = () => ['tools', tools()]
     }
-    if (!response.ok) {
-      const detail = {
-        'MCP URLs must use an explicitly trusted HTTPS origin, without userinfo, query or fragment': 'Revisa las URL HTTPS y los orígenes autorizados.',
-        'Invalid settings shape, name or length': 'Revisa los campos obligatorios y la longitud de los valores.',
-        'Settings are too large': 'Reduce el tamaño de las instrucciones o las asignaciones.',
-      }[await response.text()]
-      throw new Error(detail || `El servidor rechazó los ajustes (HTTP ${response.status}).`)
-    }
-    status('Ajustes guardados.', 'success')
+    saved = read ? JSON.stringify(read()[1]) : undefined
+    $('editor').disabled = false
+    $('status').textContent = ''
+  } catch {
+    if (generation !== version) return
+    $('settings-retry').hidden = false
+    $('status').textContent = 'No se pudo cargar esta sección.'
+  }
+}
+
+form.addEventListener('input', () => { if (read) changed() })
+form.addEventListener('submit', async event => {
+  event.preventDefault()
+  if (!read || !dirty || saving) return
+  const visible = $(panels[active])
+  const invalid = visible.querySelector(':is(input,textarea):invalid')
+  if (invalid) { invalid.reportValidity(); return }
+  const [section, value] = read()
+  if (JSON.stringify(value) === saved) { $('save').hidden = true; dirty = false; return }
+  const version = generation
+  saving = true
+  $('save').disabled = true
+  try {
+    const response = await fetch('/api/settings', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ section, value }),
+    })
+    if (response.status === 401) location.assign(`/auth/login?next=${encodeURIComponent(location.pathname)}`)
+    if (!response.ok) throw new Error(await response.text())
+    if (generation !== version) return
+    saved = JSON.stringify(value)
+    dirty = false
+    $('save').hidden = true
+    $('status').textContent = 'Cambios guardados.'
   } catch (error) {
-    status(`No se pudieron guardar los ajustes. ${error instanceof TypeError ? 'Comprueba la conexión e inténtalo de nuevo.' : error.message}`, 'error')
+    if (generation === version) $('status').textContent = error.message || 'No se pudo guardar.'
   } finally {
-    saving = $('editor').disabled = $('save').disabled = false
+    saving = false
+    if (generation === version) $('save').disabled = !dirty
   }
 })
 
-try {
-  $('save').disabled = true
-  const response = await fetch('/api/settings')
-  if (response.status === 401) {
-    location.assign('/auth/login?next=%2Fsettings')
-    throw new Error('Sesión caducada')
+$('settings-retry').addEventListener('click', () => { void load(active) })
+
+export function openSettings(view) {
+  const catalog = view === 'mcp'
+  const models = view === 'models'
+  $('mcp-library').hidden = !catalog
+  $('models-view').hidden = !models
+  if (!catalog && $('mcp-edit-dialog').open) $('mcp-edit-dialog').close()
+  if (!models) {
+    for (const id of ['provider-dialog', 'model-dialog']) {
+      const dialog = $(id)
+      if (dialog?.open) dialog.close()
+    }
   }
-  if (!response.ok) throw new Error()
-  const { config, trustedOrigins } = await response.json()
-  $('prompt').value = config.prompt
-  $('origins').textContent = trustedOrigins.join(', ') || 'No hay orígenes autorizados. Consulta la configuración MCP_TRUSTED_ORIGINS del servidor.'
-  for (const [name, address] of Object.entries(config.endpoints)) {
-    const server = addServer(name, address)
-    assignment(main, server, assigned(config.tools, name))
+  form.hidden = catalog || models
+  const previous = active
+  active = view
+  if (catalog) {
+    generation++
+    void import('./mcp-library.js').then(module => { if (active === 'mcp') module.openLibrary() }).catch(() => {
+      $('mcp-catalog-status').textContent = 'No se pudo abrir la biblioteca.'
+    })
+    return
   }
-  for (const agent of config.subagents) addAgent(agent)
-  renderLists()
-  loaded = true
-  $('editor').disabled = $('save').disabled = false
-  status('')
-} catch {
-  status('No se pudieron cargar los ajustes. Recarga la página para volver a intentarlo.', 'error')
+  if (models) {
+    generation++
+    void import('./models.js').then(module => { if (active === 'models') module.openModels() }).catch(() => {
+      $('models-status').textContent = 'No se pudo abrir la sección de modelos.'
+    })
+    return
+  }
+  for (const [key, id] of Object.entries(panels)) $(id).hidden = key !== view
+  if (previous !== view && view !== 'general') void load(view)
+  else if (view === 'general') {
+    generation++
+    read = undefined
+    $('editor').disabled = false
+    $('save').hidden = $('settings-retry').hidden = true
+    $('status').textContent = ''
+  }
 }

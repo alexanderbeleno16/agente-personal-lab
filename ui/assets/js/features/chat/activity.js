@@ -1,5 +1,5 @@
 /** Actividad discreta y expandible para herramientas y subagentes. */
-import { icon, iconSvg } from '../../ui/icons.js';
+import { iconSvg } from '../../ui/icons.js';
 import { renderMarkdown } from '../../ui/markdown.js';
 
 const STATE_LABELS = {
@@ -35,20 +35,21 @@ export function createToolActivity(block) {
   body.className = 'activity-body';
   const inputPre = document.createElement('pre');
   inputPre.className = 'activity-input';
-  let lastInput = null;
+  const outputPre = document.createElement('pre');
+  outputPre.className = 'activity-input';
+  outputPre.setAttribute('aria-label', 'Resultado de la herramienta');
 
   function apply(next) {
     element.dataset.state = next.state;
     nameNode.textContent = next.name || 'herramienta';
     stateNode.textContent = stateLabel(next.state);
     const input = next.input || '';
-    if (input !== lastInput) {
-      lastInput = input;
-      inputPre.textContent = input;
-      if (input) body.replaceChildren(inputPre);
-      else body.replaceChildren();
-    }
-    if (!input) {
+    const output = next.result || '';
+    inputPre.textContent = input;
+    outputPre.textContent = output;
+    inputPre.hidden = !input;
+    outputPre.hidden = !output;
+    if (!input && !output) {
       if (element.open) element.open = false;
       summary.setAttribute('aria-disabled', 'true');
     } else {
@@ -56,6 +57,7 @@ export function createToolActivity(block) {
     }
   }
 
+  body.append(inputPre, outputPre);
   element.append(summary, body);
   apply(block);
 
@@ -105,20 +107,14 @@ export function createSubagentActivity(block) {
       seen.add(tool.id);
       let node = toolNodes.get(tool.id);
       if (!node) {
-        node = document.createElement('div');
-        node.className = 'activity-subtool';
-        const iconNode = icon('tool');
-        const name = document.createElement('span');
-        node.append(iconNode, name);
+        node = createToolActivity(tool);
         toolNodes.set(tool.id, node);
-        toolsHost.append(node);
-      }
-      node.dataset.state = tool.state;
-      node.lastElementChild.textContent = tool.name;
+        toolsHost.append(node.element);
+      } else node.update(tool);
     }
     for (const [id, node] of toolNodes) {
       if (!seen.has(id)) {
-        node.remove();
+        node.element.remove();
         toolNodes.delete(id);
       }
     }

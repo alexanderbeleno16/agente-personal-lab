@@ -528,6 +528,28 @@ test('composer rules honor IME, mobile Enter, Shift+Enter, length limits and no 
   }
 })
 
+test('composer preserves its height when hidden and remeasures when shown', () => {
+  const ui = composerHarness()
+  ui.input.scrollHeight = 0
+  ui.input.style.height = '76px'
+  const composer = createComposer({ ...ui, onSubmit: async () => ({ ok: true }) })
+  assert.equal(ui.input.style.height, '76px')
+  ui.input.scrollHeight = 48
+  composer.resize()
+  assert.equal(ui.input.style.height, '48px')
+  ui.input.scrollHeight = 280
+  composer.resize()
+  assert.equal(ui.input.style.height, '200px')
+  assert.equal(ui.input.style.overflowY, 'auto')
+  ui.input.scrollHeight = 0
+  composer.clear()
+  assert.equal(ui.input.style.height, '200px')
+  ui.input.scrollHeight = 44
+  composer.resize()
+  assert.equal(ui.input.style.height, '44px')
+  assert.equal(ui.input.style.overflowY, 'hidden')
+})
+
 // ---------- Utilidades UI ----------
 
 test('clipboard, scroll, store, initials and header indicators remain small and real', async () => {
@@ -629,14 +651,16 @@ test('asset manifest covers every file and shell IDs/references stay consistent'
   const mainJs = readAsset('js/main.js')
   const settingsJs = readAsset('js/settings.js')
   const idsOf = (html: string) => new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]))
-  const indexIds = idsOf(indexHtml)
+  const indexIds = idsOf(indexHtml + settingsHtml)
   for (const [, id] of mainJs.matchAll(/\$\('([^']+)'\)/g)) assert.ok(indexIds.has(id), `main.js references missing #${id}`)
   const settingsIds = idsOf(settingsHtml)
   for (const [, id] of settingsJs.matchAll(/\$\('([^']+)'\)/g)) assert.ok(settingsIds.has(id), `settings.js references missing #${id}`)
 
   const allUi = [indexHtml, settingsHtml, mainJs, ...ASSET_PATHS.filter((path) => /\.(css|js|svg)$/.test(path)).map((path) => readAsset(path.slice('/assets/'.length)))].join('\n')
   assert.equal(/entrenadora|fisio|nutricionista|agent\.ts|agent\.solution\.ts|entrenadora\.png|Geist Pixel/i.test(allUi), false)
-  assert.equal(/model-selector|composer-future|stopReason/.test(indexHtml), false)
+  assert.equal(/composer-future|stopReason/.test(indexHtml), false)
+  assert.match(indexHtml, /id="model-selector"/)
+  assert.match(indexHtml, /id="model-picker-dialog"/)
   assert.equal(/localStorage|sessionStorage/.test(indexHtml), false)
   assert.equal(indexHtml.includes('<img'), false)
   assert.match(indexHtml, /Memoria[\s\S]*?Próximamente/)

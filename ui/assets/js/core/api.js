@@ -1,6 +1,6 @@
 /** Cliente HTTP same-origin con manejo centralizado de 401 y 403. */
 
-const SAFE_NEXT = new Set(['/', '/solution', '/settings']);
+const SAFE_NEXT = new Set(['/', '/solution', '/settings', '/orchestrator', '/agents', '/mcp', '/tools', '/memory', '/models']);
 
 export class ApiError extends Error {
   constructor(message, { status = 0, code = '', cause } = {}) {
@@ -16,7 +16,8 @@ export function safeNext(pathname) {
 }
 
 export function loginUrlFor(location) {
-  const next = safeNext(location?.pathname ?? '/');
+  const page = safeNext(location?.pathname ?? '/');
+  const next = page === '/mcp' || page === '/' ? page + (location?.search ?? '') : page;
   return `/auth/login?next=${encodeURIComponent(next)}`;
 }
 
@@ -65,6 +66,25 @@ export function createApi(options = {}) {
 
   return {
     loginUrl: () => loginUrlFor(location),
+
+    async conversations(params = {}, signal) {
+      const query = new URLSearchParams(params);
+      const response = await fetchImpl(`/api/conversations?${query}`, { cache: 'no-store', signal });
+      return (await parseOrThrow(response, 'No se pudo abrir el historial.')).json();
+    },
+
+    async conversationAction(input) {
+      const response = await fetchImpl('/api/conversations', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
+      });
+      await parseOrThrow(response, 'No se pudo actualizar la conversación.');
+      return response.status === 204 ? undefined : response.json();
+    },
+
+    async models() {
+      const response = await fetchImpl('/api/models', { cache: 'no-store' });
+      return (await parseOrThrow(response, 'No se pudieron cargar los modelos configurados.')).json();
+    },
 
     async getSession() {
       const response = await fetchImpl('/auth/session', {

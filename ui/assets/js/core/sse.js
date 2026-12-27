@@ -1,7 +1,6 @@
 /**
- * Adaptador SSE. Mantiene el protocolo existente (/events?path=/) y añade
- * detección de sesión caducada, backoff y cierre limpio.
- * Los duplicados por reenvío se resuelven en el reductor (evento reset).
+ * Adaptador SSE con detección de sesión caducada, backoff y cierre limpio.
+ * Al reconectar, el reductor reemplaza los turnos recientes con el snapshot.
  */
 
 const RECONNECT_DELAYS = [1000, 2000, 4000, 8000, 15000];
