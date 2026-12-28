@@ -45,7 +45,8 @@ server.on('error', error => {
 })
 server.listen(PORT, host, () => {
   const catalogPath = process.env.MCP_CATALOG_ENABLED === 'false' ? undefined : `${config.dbPath}.mcp-catalog.sqlite3`
-  app = createApp({ authService, catalogPath })
+  const modelLibraryPath = process.env.HF_CATALOG_ENABLED === 'false' ? undefined : `${config.dbPath}.hf-catalog.sqlite3`
+  app = createApp({ authService, catalogPath, modelLibraryPath })
   console.log(host === '127.0.0.1' ? `http://localhost:${PORT}` : `http://${host}:${PORT}`)
 })
 

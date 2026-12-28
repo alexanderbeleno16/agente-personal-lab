@@ -35,6 +35,8 @@ export function resolveNext(value: unknown): string {
     const name = new URLSearchParams(value.slice(5)).get('server') ?? ''
     if (name.length <= 200 && /^[\w.-]+\/[\w./-]+$/.test(name)) return value
   }
+  if (/^\/models\?tab=(?:providers|explore)$/u.test(value)) return value
+  if (/^\/models\?tab=explore&model=[\w][\w.-]{0,95}(?:(?:%2F|\/)[\w][\w.-]{0,95})?$/iu.test(value) && !value.includes('..')) return value
   return '/'
 }
 
@@ -64,7 +66,8 @@ function matchProtectedRoute(method: string | undefined, pathname: string): Rout
   if (method === 'GET' && ['/', '/solution', '/memory'].includes(pathname)) return { kind: 'page' }
   if (method === 'GET' && ['/settings', '/orchestrator', '/agents', '/mcp', '/tools', '/models'].includes(pathname)) return { kind: 'admin-page' }
   if (method === 'GET' && pathname === '/api/models') return { kind: 'api' }
-  if ((method === 'GET' || method === 'POST') && pathname === '/api/providers') return { kind: 'admin-api' }
+  if ((method === 'GET' || method === 'POST') && ['/api/providers', '/api/model-library'].includes(pathname)) return { kind: 'admin-api' }
+  if (method === 'GET' && pathname === '/api/model-library/avatar') return { kind: 'admin-api' }
   if ((method === 'GET' || method === 'POST') && pathname === '/api/settings') return { kind: 'admin-api' }
   if ((method === 'GET' || method === 'POST') && pathname === '/api/mcp') return { kind: 'admin-api' }
   if ((method === 'GET' || method === 'POST') && pathname === '/api/conversations') return { kind: 'api' }
@@ -214,7 +217,8 @@ export class AuthHttp {
     }
     if (!session) {
       if (rule.kind === 'page' || rule.kind === 'admin-page') {
-        res.writeHead(303, { location: loginRedirect(pathname === '/' || pathname === '/mcp' ? resolveNext(req.url) : pathname) }).end()
+        const next = pathname === '/' || pathname === '/mcp' || pathname === '/models' ? resolveNext(req.url) : pathname
+        res.writeHead(303, { location: loginRedirect(pathname === '/models' && next === '/' ? pathname : next) }).end()
       } else if (rule.kind === 'api' || rule.kind === 'admin-api') {
         sendJson(res, 401, { error: 'Authentication required' })
       } else {

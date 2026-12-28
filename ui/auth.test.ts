@@ -17,6 +17,8 @@ import { hashPassword, PasswordBusyError, validatePassword, verifyPassword } fro
 import { AuthService } from '../src/auth/service.ts'
 import { defaultConfig } from '../src/agent-config.ts'
 import { McpCatalog } from '../src/mcp-catalog.ts'
+import { HuggingFaceCatalogProvider } from '../src/hugging-face-catalog.ts'
+import { ModelLibrary } from '../src/model-library.ts'
 import { createApp, PAGE_CSP, type AppOptions } from './app.ts'
 import type { Generate } from './chat-provider.ts'
 import { ASSET_PATHS } from './static-assets.ts'
@@ -480,6 +482,8 @@ test('all sensitive routes deny by default and admin routes require the admin ro
   assert.equal((await request(port, 'GET', '/api/settings')).status, 401)
   assert.equal((await request(port, 'GET', '/api/mcp')).status, 401)
   assert.equal((await request(port, 'GET', '/api/models')).status, 401)
+  assert.equal((await request(port, 'GET', '/api/model-library')).status, 401)
+  assert.equal((await request(port, 'GET', '/api/model-library/avatar?author=fixture')).status, 401)
   assert.equal((await request(port, 'GET', '/api/providers')).status, 401)
   assert.equal((await request(port, 'POST', '/api/providers', { body: '{}', headers: { 'content-type': 'application/json' } })).status, 401)
   for (const path of ['/api/catalog', '/api/catalog/icon', '/api/mcp-config']) {
@@ -541,6 +545,7 @@ test('all sensitive routes deny by default and admin routes require the admin ro
   assert.equal((await request(port, 'GET', '/api/settings', { cookie: viewer.cookie })).status, 403)
   assert.equal((await request(port, 'GET', '/api/mcp', { cookie: viewer.cookie })).status, 403)
   assert.equal((await request(port, 'GET', '/api/providers', { cookie: viewer.cookie })).status, 403)
+  assert.equal((await request(port, 'GET', '/api/model-library', { cookie: viewer.cookie })).status, 403)
   assert.equal((await request(port, 'POST', '/api/providers', {
     cookie: viewer.cookie, body: '{}', headers: { 'content-type': 'application/json' },
   })).status, 403)
@@ -698,6 +703,52 @@ test('persistent chat HTTP isolates owners and streams, restores context and pre
   const recovered = await read(`?id=${interruptedRun.conversationId}`, viewer)
   assert.equal(recovered.turns[0].state, 'interrupted')
   assert.match(JSON.stringify(recovered.turns[0].events), /Avance recuperable/)
+})
+
+test('model library exposes only anonymous Hub metadata to administrators and leaves inference selections intact', async t => {
+  const { service, password } = await makeService(t)
+  const calls: string[] = []
+  const revision = 'a'.repeat(40)
+  const provider = new HuggingFaceCatalogProvider(async (input, options) => {
+    calls.push(String(input))
+    assert.equal(new Headers(options?.headers).has('authorization'), false)
+    assert.equal(new Headers(options?.headers).has('cookie'), false)
+    const pathname = new URL(String(input)).pathname
+    if (pathname.endsWith('/revision/HEAD')) return Response.json({ id: 'fixture/test', sha: revision, gated: 'manual', private: false })
+    if (pathname.endsWith(`/tree/${revision}`)) return Response.json([{ type: 'file', path: 'model.Q4_K_M.gguf', size: 1024 }])
+    return Response.json([{ id: 'fixture/test', gated: 'manual', private: false }])
+  })
+  const { port } = await startServer(t, service, { modelLibrary: new ModelLibrary(':memory:', { provider }) })
+  const pagePath = '/models?tab=explore&model=fixture%2Ftest'
+  const unauthenticated = await request(port, 'GET', pagePath)
+  assert.equal(unauthenticated.status, 303)
+  assert.equal(new URLSearchParams(unauthenticated.headers.location?.split('?')[1]).get('next'), pagePath)
+  const { cookie, res: signedIn } = await login(port, password, { next: pagePath })
+  assert.equal(signedIn.headers.location, pagePath)
+  const path = '/api/model-library?q=fixture%2Ftest'
+  const current = await request(port, 'GET', '/api/models', { cookie })
+  const page = await request(port, 'GET', path, { cookie, headers: { authorization: 'Bearer local-only' } })
+  assert.equal(page.status, 200)
+  assert.equal(JSON.parse(page.body).data[0].visibility, 'restricted')
+  assert.equal(calls.length, 1)
+  assert.equal((await request(port, 'GET', path, { cookie })).status, 200)
+  assert.equal(calls.length, 1)
+  assert.equal((await request(port, 'POST', path, { cookie, origin: 'http://untrusted.example' })).status, 403)
+  assert.equal((await request(port, 'GET', path, { cookie, headers: { 'sec-fetch-site': 'cross-site' } })).status, 403)
+  assert.equal((await request(port, 'POST', path, { cookie })).status, 200)
+  assert.equal(calls.length, 2)
+  assert.equal((await request(port, 'GET', '/api/model-library?q=hf_abcdefghijklmnopqrstuvxyz', { cookie })).status, 400)
+  assert.equal(calls.length, 2)
+  const detail = await request(port, 'GET', '/api/model-library?view=model&id=fixture%2Ftest', { cookie })
+  assert.equal(detail.status, 200)
+  assert.equal(JSON.parse(detail.body).data.revision, revision)
+  const filePath = '/api/model-library?view=files&id=fixture%2Ftest&revision='
+  assert.equal((await request(port, 'GET', `${filePath}main`, { cookie })).status, 400)
+  const files = await request(port, 'GET', filePath + revision, { cookie })
+  assert.equal(files.status, 200)
+  assert.equal(JSON.parse(files.body).data.files[0].quantization, 'Q4_K_M')
+  assert.equal(calls.length, 4)
+  assert.equal((await request(port, 'GET', '/api/models', { cookie })).body, current.body)
 })
 
 test('provider administration, per-conversation model selection and response metadata preserve history without exposing secrets', async t => {

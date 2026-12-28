@@ -16,6 +16,8 @@ import { CatalogIcons } from '../src/catalog-icons.ts'
 import { ChatError } from '../src/conversations.ts'
 import { ProviderError } from '../src/provider-core.ts'
 import { publicProviderView } from '../src/providers.ts'
+import { catalogCursor, catalogQuery, ModelCatalogError, repoId, repositoryRevision } from '../src/hugging-face-catalog.ts'
+import { ModelLibrary, modelLibraryTtl } from '../src/model-library.ts'
 import { ChatRuntime } from './chat-runtime.ts'
 import { localProvider, type Generate } from './chat-provider.ts'
 
@@ -53,6 +55,8 @@ export type AppOptions = {
   mcpManager?: McpManager
   catalog?: McpCatalog
   catalogPath?: string
+  modelLibrary?: ModelLibrary
+  modelLibraryPath?: string
   generate?: Generate
 }
 
@@ -67,6 +71,15 @@ const chatId = /^[a-f\d]{32}$|^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i
 function identifier(value: unknown) {
   if (typeof value !== 'string' || !chatId.test(value)) throw new RequestError(400, 'Identificador no válido.')
   return value
+}
+
+function hasCatalogSecret(values: Iterable<string>) {
+  const secrets = Object.entries(process.env)
+    .flatMap(([key, value]) => /^(?:MODEL_SECRET_|MCP_SECRET_|HF_TOKEN$)/u.test(key) && value ? [value] : [])
+  for (const value of values) {
+    if (/hf_[A-Za-z0-9]{20,}/u.test(value) || secrets.some(secret => value.includes(secret))) return true
+  }
+  return false
 }
 
 async function body(req: IncomingMessage): Promise<unknown> {
@@ -139,6 +152,15 @@ export function createApp(options: AppOptions) {
   }
 
   if (!catalogService && options.catalogPath) openCatalog(options.catalogPath)
+  let modelLibrary = options.modelLibrary
+  if (!modelLibrary && options.modelLibraryPath) {
+    try {
+      modelLibrary = new ModelLibrary(options.modelLibraryPath, { ttl: modelLibraryTtl(process.env.HF_CATALOG_TTL_MINUTES) })
+      modelLibrary.start()
+    } catch {
+      console.warn('No se pudo abrir la caché de Hugging Face.')
+    }
+  }
 
   // Login de COROS: /login manda al navegador a autorizar y /callback guarda los tokens
   let pending: { state: string; expires: number } | undefined
@@ -224,6 +246,46 @@ export function createApp(options: AppOptions) {
 
     if (path === '/api/models' && !post) {
       return json(providers.catalog())
+    }
+
+    if (path === '/api/model-library/avatar') {
+      if (req.headers['sec-fetch-site'] === 'cross-site') return res.writeHead(403).end()
+      const author = searchParams.get('author')
+      const avatar = author && !hasCatalogSecret([author]) ? await modelLibrary?.avatar(author) : null
+      if (res.destroyed) return
+      if (!avatar?.data) return res.writeHead(404).end()
+      return res.writeHead(200, { 'content-type': avatar.media, 'cache-control': 'private, max-age=300' }).end(avatar.data)
+    }
+
+    if (path === '/api/model-library') {
+      if (!modelLibrary) return json({ error: 'La biblioteca de Hugging Face no está disponible en este servidor.' }, 503)
+      if (req.headers['sec-fetch-site'] === 'cross-site') return json({ error: 'Origen del catálogo no autorizado.' }, 403)
+      const controller = new AbortController()
+      const cancel = () => controller.abort()
+      res.once('close', cancel)
+      try {
+        const view = searchParams.get('view') ?? 'search'
+        const options = { force: post, signal: controller.signal }
+        if (hasCatalogSecret(searchParams.values())) {
+          throw new ModelCatalogError('Retirá la credencial antes de buscar en Hugging Face.', 400)
+        }
+        let result
+        switch (view) {
+          case 'search': result = await modelLibrary.search(catalogQuery(searchParams), options); break
+          case 'model': result = await modelLibrary.model(repoId(searchParams.get('id')), options); break
+          case 'files':
+            result = await modelLibrary.files(repoId(searchParams.get('id')), repositoryRevision(searchParams.get('revision')), catalogCursor(searchParams), options)
+            break
+          default: throw new ModelCatalogError('La sección del catálogo no es válida.', 400)
+        }
+        if (!controller.signal.aborted) return json(result)
+      } catch (error) {
+        if (controller.signal.aborted) return
+        if (!(error instanceof ModelCatalogError)) throw error
+        if (error.retryAt) res.setHeader('Retry-After', String(Math.max(1, Math.ceil((error.retryAt - Date.now()) / 1000))))
+        return json({ error: error.message }, error.status)
+      } finally { res.off('close', cancel) }
+      return
     }
 
     if (path === '/api/providers') {
@@ -569,6 +631,7 @@ export function createApp(options: AppOptions) {
     for (const res of clients.keys()) res.end()
     clients.clear()
     icons?.cancel()
+    modelLibrary?.close()
     return Promise.all([chat.close().then(() => mcp.close()), catalogService?.close()]).then(() => {})
   }
 
