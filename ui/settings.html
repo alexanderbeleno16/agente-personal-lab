@@ -66,13 +66,81 @@
   <section class="models-view" id="models-view" aria-label="Proveedores y modelos" hidden>
     <div class="library-header">
       <h1>Modelos</h1>
-      <div class="library-controls">
-        <button class="settings-button library-primary" type="button" id="provider-add">Añadir proveedor</button>
-      </div>
+    </div>
+    <div class="library-subnav">
+      <nav id="models-nav" aria-label="Secciones de modelos">
+        <a data-module-link href="/models" data-models-tab="mine">Mis modelos</a>
+        <a data-module-link href="/models?tab=providers" data-models-tab="providers">Proveedores</a>
+        <a data-module-link href="/models?tab=explore" data-models-tab="explore">Explorar</a>
+      </nav>
     </div>
     <p id="models-status" class="settings-description" role="status"></p>
-    <div id="providers-list" class="models-providers"></div>
-    <section class="models-pending" aria-labelledby="models-pending-title">
+    <section id="configured-models" class="models-providers" aria-label="Mis modelos"></section>
+    <section id="model-providers" aria-label="Proveedores de inferencia" hidden>
+      <div class="library-controls model-library-toolbar">
+        <button class="settings-button" type="button" id="provider-add">Añadir proveedor</button>
+      </div>
+      <div id="providers-list" class="models-providers"></div>
+    </section>
+    <section id="hf-library" aria-label="Biblioteca de Hugging Face" hidden>
+      <div id="hf-browse">
+        <form class="model-library-search" id="hf-search-form" role="search">
+          <span data-icon="search" aria-hidden="true"></span>
+          <input id="hf-search" type="search" maxlength="100" autocomplete="off" placeholder="Buscar modelos en Hugging Face…" aria-label="Buscar modelos en Hugging Face">
+        </form>
+        <div class="model-library-filters">
+          <div id="hf-formats" class="model-library-segments" role="group" aria-label="Formato"></div>
+          <div id="hf-tasks" class="model-library-segments" role="group" aria-label="Tarea"></div>
+        </div>
+        <div class="model-library-toolbar">
+          <h2>Explorar modelos</h2>
+          <div class="model-library-actions">
+            <button class="settings-button" type="button" id="hf-filter-open">Filtros y orden</button>
+            <button class="settings-button" type="button" id="hf-refresh"><span data-icon="retry"></span> Actualizar</button>
+          </div>
+        </div>
+        <p class="settings-description" id="hf-applied" hidden></p>
+        <p class="settings-description" id="hf-status" role="status"></p>
+        <ul id="hf-results" class="model-library-results" aria-label="Resultados de Hugging Face"></ul>
+        <div class="model-library-pages" id="hf-pages" hidden>
+          <button class="settings-button" type="button" id="hf-prev">Anterior</button>
+          <span id="hf-page-number" aria-live="polite"></span>
+          <button class="settings-button" type="button" id="hf-next">Siguiente</button>
+        </div>
+      </div>
+      <div id="hf-detail" hidden></div>
+      <dialog class="mcp-dialog models-dialog" id="hf-filter-dialog" aria-labelledby="hf-filter-title">
+        <form id="hf-filter-form">
+          <header class="settings-bar">
+            <h2 id="hf-filter-title">Filtros y orden</h2>
+            <button class="icon-button" type="button" id="hf-filter-close" data-icon="x" aria-label="Cerrar"></button>
+          </header>
+          <div class="models-form-grid">
+            <label>Autor u organización <input name="author" maxlength="96" placeholder="Autor exacto"></label>
+            <label>Arquitectura <input name="architecture" maxlength="100" placeholder="Etiqueta del Hub"></label>
+            <label>Familia <input name="family" maxlength="193" placeholder="autor/modelo-base"></label>
+            <label>Licencia <input name="license" maxlength="50" placeholder="Ej. apache-2.0"></label>
+            <label>Etiquetas <input name="tags" maxlength="240" placeholder="Hasta 4, separadas por comas"></label>
+            <label>Cantidad de parámetros <input name="size" maxlength="40" placeholder="Ej. max:8B o min:1B,max:8B"></label>
+          </div>
+          <p class="settings-description">Arquitectura y familia dependen de las etiquetas del Hub. El tamaño filtra parámetros indexados; no representa bytes ni RAM.</p>
+          <div class="model-library-filter-group">
+            <h3>Formato candidato al motor</h3>
+            <div class="model-library-segments" id="hf-engines" role="group" aria-label="Formato candidato al motor"></div>
+            <p class="settings-description">Este filtro no verifica la arquitectura, los archivos requeridos ni el dispositivo.</p>
+          </div>
+          <div class="model-library-filter-group">
+            <h3>Orden por</h3>
+            <div class="model-library-segments" id="hf-sorts" role="group" aria-label="Orden por"></div>
+          </div>
+          <footer class="models-dialog-actions">
+            <button class="settings-button" type="button" id="hf-filter-reset">Restablecer</button>
+            <button class="settings-button settings-primary" type="submit">Aplicar</button>
+          </footer>
+        </form>
+      </dialog>
+    </section>
+    <section class="models-pending" id="models-pending" aria-labelledby="models-pending-title">
       <h2 id="models-pending-title">Preparado para próximas etapas</h2>
       <div class="models-pending-grid">
         <article class="models-pending-card">
@@ -80,7 +148,7 @@
           <p class="settings-description">WebGPU y WASM se documentan como preparación futura. Esta etapa no ejecuta modelos en el navegador ni envía credenciales al cliente.</p>
         </article>
         <article class="models-pending-card">
-          <h3>Hugging Face <span class="model-badge model-badge--plain">Pendiente</span></h3>
+          <h3>Hugging Face: descargas <span class="model-badge model-badge--plain">Pendiente</span></h3>
           <p class="settings-description">La descarga y ejecución desde Hugging Face requieren cuotas de almacenamiento, integridad, licencias y consentimiento explícito. No se descargan modelos en esta etapa.</p>
         </article>
       </div>

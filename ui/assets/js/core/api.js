@@ -17,7 +17,7 @@ export function safeNext(pathname) {
 
 export function loginUrlFor(location) {
   const page = safeNext(location?.pathname ?? '/');
-  const next = page === '/mcp' || page === '/' ? page + (location?.search ?? '') : page;
+  const next = page === '/mcp' || page === '/models' || page === '/' ? page + (location?.search ?? '') : page;
   return `/auth/login?next=${encodeURIComponent(next)}`;
 }
 

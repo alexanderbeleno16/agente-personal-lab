@@ -1,6 +1,7 @@
 /** Administración de proveedores y modelos de inferencia (solo administradores). */
 import { loginUrlFor } from './core/api.js';
 import { confirmDialog } from './ui/focus.js';
+import { declaredHubModelLink, openModelLibrary } from './model-library.js';
 
 const $ = (id) => document.getElementById(id);
 const make = (tag, text = '', props = {}) => Object.assign(document.createElement(tag), { textContent: text }, props);
@@ -101,6 +102,12 @@ function renderProviderModels(provider) {
     const row = make('div', '', { className: 'model-row' });
     const head = make('div', '', { className: 'model-row-head' });
     head.append(make('strong', model.displayName || model.modelId), make('code', model.modelId));
+    const hub = declaredHubModelLink(model);
+    if (hub) {
+      const link = make('a', 'Referencia del proveedor en Hugging Face', { className: 'library-back', href: hub });
+      link.dataset.moduleLink = '';
+      head.append(link);
+    }
     if (isDefault(provider.id, model.modelId)) head.append(make('span', 'Predeterminado', { className: 'model-badge' }));
     if (!model.enabled) head.append(make('span', 'Deshabilitado', { className: 'model-badge model-badge--off' }));
     head.append(make('span', model.source === 'discovered' ? 'Descubierto' : 'Manual', { className: 'model-badge model-badge--plain' }));
@@ -161,7 +168,7 @@ function renderProvider(provider) {
     }).then(() => loadProviders(false)), provider.enabled ? 'Proveedor deshabilitado.' : 'Proveedor habilitado.')),
     button('Eliminar', () => void removeProvider(provider), 'settings-button models-danger'),
   );
-  card.append(actions, renderProviderModels(provider));
+  card.append(actions);
   return card;
 }
 
@@ -186,13 +193,22 @@ function renderDefaultSummary() {
 
 function render() {
   const list = $('providers-list');
-  if (!list) return;
-  list.replaceChildren(renderDefaultSummary());
+  const models = $('configured-models');
+  if (!list || !models) return;
+  list.replaceChildren();
+  models.replaceChildren(renderDefaultSummary());
   if (!data.providers.length) {
     list.append(make('p', 'No hay proveedores configurados. Añadí uno para empezar.', { className: 'settings-description' }));
     return;
   }
-  for (const provider of data.providers) list.append(renderProvider(provider));
+  for (const provider of data.providers) {
+    list.append(renderProvider(provider));
+    const group = make('section', '', { className: 'provider-card' });
+    const head = make('div', '', { className: 'provider-head' });
+    head.append(make('h2', provider.name), button('Añadir modelo', () => openModelDialog(provider.id)));
+    group.append(head, renderProviderModels(provider));
+    models.append(group);
+  }
 }
 
 async function loadProviders(showLoading = true) {
@@ -493,6 +509,19 @@ for (const dialog of [providerDialog, modelDialog]) {
   });
 }
 
-export function openModels() {
-  return loadProviders(true);
+export function openModels(signal) {
+  const query = new URLSearchParams(location.search);
+  const requested = query.get('tab');
+  const tab = requested === 'explore' || requested === 'providers' ? requested : 'mine';
+  $('configured-models').hidden = tab !== 'mine';
+  $('model-providers').hidden = tab !== 'providers';
+  $('hf-library').hidden = tab !== 'explore';
+  $('models-pending').hidden = tab !== 'mine';
+  $('models-status').hidden = tab === 'explore';
+  for (const link of $('models-nav').querySelectorAll('[data-models-tab]')) {
+    if (link.dataset.modelsTab === tab) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  if (tab !== 'explore') return loadProviders(true);
+  if (!signal?.aborted) openModelLibrary(query, signal);
 }

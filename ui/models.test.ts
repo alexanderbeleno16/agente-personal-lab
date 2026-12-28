@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 import { createModelPicker } from './assets/js/features/composer/model-picker.js'
+import { declaredHubModelLink } from './assets/js/model-library.js'
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
 
@@ -257,4 +258,29 @@ test('models pane and picker static contracts keep secrets out and pending featu
   }
   assert.equal(/data\.usage|metadata\.usage/.test(index), false)
   assert.equal(/localStorage|sessionStorage/.test(index), false)
+})
+
+test('model library keeps public repository navigation separate from configured models and renders external data as text', () => {
+  const settings = read('./settings.html')
+  const list = read('./assets/js/model-library.js')
+  const detail = read('./assets/js/model-library-detail.js')
+  const tabs = /id="models-nav"[\s\S]*?<\/nav>/u.exec(settings)?.[0]
+  const explore = /id="hf-library"[\s\S]*?id="provider-dialog"/u.exec(settings)?.[0]
+  assert.match(tabs!, /Mis modelos[\s\S]*Proveedores[\s\S]*Explorar/u)
+  assert.match(explore!, /id="hf-search"[\s\S]*id="hf-results"[\s\S]*id="hf-next"/u)
+  assert.doesNotMatch(explore!, /<(?:select|details)\b/u)
+  assert.doesNotMatch(list + detail, /innerHTML|insertAdjacentHTML|\/api\/providers|localStorage|\/resolve\//u)
+  assert.match(list, /api\/model-library\?/u)
+  assert.match(detail, /textContent: text/u)
+  assert.match(detail, /Información general[\s\S]*Archivos[\s\S]*Compatibilidad/u)
+  assert.match(detail, /noopener noreferrer/u)
+})
+
+test('only a canonical explicit Hugging Face reference from a discovered provider model produces a link', () => {
+  for (const modelId of ['author/model', 'https://untrusted.test/author/model', 'https://huggingface.co/author/model/resolve/main/file',
+    'https://huggingface.co/author/model?secret=token', 'https://huggingface.co/author/model..name']) {
+    assert.equal(declaredHubModelLink({ source: 'discovered', modelId }), null)
+  }
+  assert.equal(declaredHubModelLink({ source: 'manual', modelId: 'https://huggingface.co/author/model' }), null)
+  assert.equal(declaredHubModelLink({ source: 'discovered', modelId: 'https://huggingface.co/author/model' }), '/models?tab=explore&model=author%2Fmodel')
 })

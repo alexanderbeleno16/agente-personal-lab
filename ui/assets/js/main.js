@@ -87,10 +87,14 @@ function boot() {
   }
   let currentView = 'chat';
   let navigationVersion = 0;
+  let settingsNavigation;
   let composer;
   async function showRoute(focus = false) {
     const version = ++navigationVersion;
     const [view, title] = routes.get(location.pathname) ?? routes.get('/');
+    settingsNavigation?.abort();
+    const navigation = new AbortController();
+    settingsNavigation = navigation;
     currentView = view;
     if (view !== 'mcp' && $('mcp-edit-dialog')?.open) $('mcp-edit-dialog').close();
     $('main').hidden = activityToggle.hidden = view !== 'chat';
@@ -108,13 +112,13 @@ function boot() {
     $('pending-title').textContent = view === 'pending' ? title : '';
     header.setTitle(view === 'chat' ? store.getState().conversation?.title ?? title : title);
     for (const link of $('sidebar').querySelectorAll('.nav-item')) {
-      if (link.pathname === location.pathname && link.search === location.search) link.setAttribute('aria-current', 'page');
+      if (link.pathname === location.pathname && (link.search === location.search || view === 'models')) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     }
     if (settings && !settings.hidden) {
       try {
         const { openSettings } = await import('./settings.js');
-        if (navigationVersion === version) openSettings(view);
+        if (navigationVersion === version) openSettings(view, navigation.signal);
       } catch {
         toast.show('No se pudo abrir la sección.', { kind: 'error' });
       }

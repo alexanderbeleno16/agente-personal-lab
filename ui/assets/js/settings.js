@@ -133,7 +133,7 @@ form.addEventListener('submit', async event => {
 
 $('settings-retry').addEventListener('click', () => { void load(active) })
 
-export function openSettings(view) {
+export function openSettings(view, signal) {
   const catalog = view === 'mcp'
   const models = view === 'models'
   $('mcp-library').hidden = !catalog
@@ -157,8 +157,10 @@ export function openSettings(view) {
   }
   if (models) {
     generation++
-    void import('./models.js').then(module => { if (active === 'models') module.openModels() }).catch(() => {
-      $('models-status').textContent = 'No se pudo abrir la sección de modelos.'
+    void import('./models.js').then(module => { if (active === 'models' && !signal?.aborted) return module.openModels(signal) }).catch(() => {
+      const status = $('models-status')
+      status.hidden = false
+      status.textContent = 'No se pudo abrir la sección de modelos.'
     })
     return
   }
