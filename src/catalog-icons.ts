@@ -13,7 +13,7 @@ function publicIPv4(address: string) {
     && !(a === 198 && [18, 19, 51].includes(b)) && !(a === 203 && b === 0)
 }
 
-function imageType(data: Buffer) {
+export function imageType(data: Buffer) {
   const bounded = (width: number, height: number) => width > 0 && height > 0 && width <= 1024 && height <= 1024
   if (data.length >= 33 && data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) &&
     data.toString('latin1', 12, 16) === 'IHDR' && bounded(data.readUInt32BE(16), data.readUInt32BE(20))) return 'image/png'
