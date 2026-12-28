@@ -22,6 +22,8 @@ sesiones y reinicios del servidor.
 - Proveedores y modelos configurables: llama.cpp, compatible con OpenAI y
   Ollama, con prueba de conexión, descubrimiento, alta manual, selección
   predeterminada y selección por conversación desde el compositor.
+- **Modelos → Explorar:** búsqueda y fichas de Hugging Face Hub con datos reales,
+  caché local y estimaciones de compatibilidad por motor.
 - Cada respuesta guarda la metadata real del proveedor, modelo, parámetros,
   uso de tokens, contexto, latencia y motivo de finalización, y la conserva
   aunque después se elimine el proveedor o el modelo.
@@ -39,7 +41,7 @@ en desarrollo.
 
 ### En evolución
 
-La inferencia en navegador (WebGPU/WASM), Hugging Face, los modelos por agente,
+La inferencia en navegador (WebGPU/WASM), las descargas de Hugging Face, los modelos por agente,
 la compactación de contexto, la memoria del asistente y la continuidad de tareas
 largas siguen en la [hoja de ruta](#hoja-de-ruta).
 
@@ -186,6 +188,8 @@ Las siguientes variables son opcionales salvo cuando se indique una condición:
 | `MODEL_SECRET_*` | Nombres de variables de entorno referenciados por los proveedores para credenciales. El valor se resuelve solo en el servidor y nunca se guarda en SQLite ni se envía al navegador. | `MODEL_SECRET_OPENAI=...` |
 | `MCP_TRUSTED_ORIGINS` | Orígenes HTTPS MCP de confianza, separados por comas; vacío. Necesario para añadir endpoints MCP genéricos. | `MCP_TRUSTED_ORIGINS=https://mcp.example.org` |
 | `MCP_CATALOG_ENABLED` | `false` desactiva la biblioteca oficial y su sincronización; las instalaciones siguen disponibles. | `MCP_CATALOG_ENABLED=false` |
+| `HF_CATALOG_ENABLED` | `false` desactiva Explorar y las consultas de metadatos a Hugging Face. | `HF_CATALOG_ENABLED=false` |
+| `HF_CATALOG_TTL_MINUTES` | Expiración de la caché de Hugging Face; de `1` a `1440` minutos, `60` por defecto. | `HF_CATALOG_TTL_MINUTES=60` |
 | `STRANDS_DB_PATH` | Ruta de la base de autenticación e historial; por defecto `~/.local/share/strands-sdk/app.sqlite3`. | `STRANDS_DB_PATH=/ruta/privada/app.sqlite3` |
 | `AUTH_COOKIE_SECURE` | Marca `Secure` en la cookie; `true`. `false` solo como excepción consciente para HTTP LAN de confianza. | `AUTH_COOKIE_SECURE=true` |
 | `AUTH_SESSION_TTL_SECONDS` | Duración máxima de sesión normal; `86400`. | `AUTH_SESSION_TTL_SECONDS=86400` |
@@ -282,14 +286,22 @@ histórica sobrevive a la eliminación posterior del proveedor o del modelo.
   ni historial. El runtime redacta coincidencias en eventos, errores y metadata,
   incluso si el modelo divide la credencial entre deltas del stream.
 
-### Pendiente de esta etapa
+### Explorar el catálogo de Hugging Face
 
-Inferencia en navegador con WebGPU/WASM y descarga/ejecución desde Hugging Face
-están preparadas solo como documentación y tarjetas **Pendiente** en la interfaz;
-no ejecutan modelos ni descargan archivos. La selección de modelo por agente,
-la compactación de contexto y la administración completa del almacenamiento
-quedan para etapas futuras. No se ejecutaron pruebas reales contra
-`llama-server`, Ollama ni un dispositivo Moto G54 en este entorno.
+Un administrador puede abrir **Modelos → Explorar** y buscar por nombre o
+repositorio, filtrar por formato y tarea, y usar **Filtros y orden** para afinar
+por autor, etiquetas, familia, arquitectura, licencia o parámetros indexados.
+Cada ficha separa la información general, los archivos de una revisión y las
+estimaciones de compatibilidad. **Mis modelos** y **Proveedores** siguen
+administrando los modelos que Personal AI puede seleccionar para inferencia.
+
+La búsqueda consulta la API pública de Hugging Face desde el servidor. La caché
+guarda las consultas recientes en una base separada y muestra la fecha de la copia
+cuando falla la actualización. **Actualizar** solicita una revalidación manual.
+Las descargas, la instalación y los motores WebGPU/WASM siguen pendientes. Los
+modelos restringidos conservan el proceso de acceso del Hub. Para ver el alcance
+de los filtros, las reglas por motor y los controles de red, consultá
+[la documentación técnica](docs/hugging-face-library.md).
 
 ## Ejecución y procesos
 
@@ -489,6 +501,7 @@ considerarse una pantalla independiente funcional.
 │   ├── coros*.ts            # Integración heredada
 │   └── tools/               # Herramientas heredadas
 ├── docs/
+│   ├── hugging-face-library.md    # Contrato, caché y compatibilidad del catálogo
 │   └── implementation-progress.md # Estado y evidencia por fase
 ├── ui/
 │   ├── server.ts            # Arranque HTTP
@@ -540,8 +553,9 @@ una certificación del despliegue actual en un teléfono.
 - [x] Historial persistente y conversaciones independientes, con cancelación y recuperación en SSE.
 - [x] Selección de modelos y proveedores configurables (llama.cpp, compatible con OpenAI y Ollama), con administración, selector por conversación y metadata por respuesta.
 - [x] Administración general del orquestador, agentes y subagentes.
-- [ ] Modelos por agente, inferencia en navegador (WebGPU/WASM) y Hugging Face.
-- [ ] Validación real de proveedores llama.cpp/Ollama y revisión responsive en Chromium (390/768/1440).
+- [x] Biblioteca dinámica de Hugging Face: búsqueda, fichas, archivos, compatibilidad y validación responsive en Chromium (390/768/1440).
+- [ ] Descargas e instalación desde Hugging Face, inferencia en navegador (WebGPU/WASM) y modelos por agente.
+- [ ] Validación real de proveedores llama.cpp/Ollama y del catálogo de Hugging Face en Moto G54/Termux.
 - [x] Catálogo dinámico del MCP Registry con caché SQLite, búsqueda, fichas y administración de la sincronización.
 - [x] Configuración HTTP/STDIO, importación y descubrimiento con permisos explícitos.
 - [ ] Medir una primera sincronización completa del registro público sin filtro.
@@ -565,13 +579,13 @@ compactación, recuperación de información y reanudación segura.
   puede imponer un límite menor. Si se alcanza un límite, el historial se
   conserva y se puede iniciar otro chat o una rama desde un mensaje anterior.
 - Quedan pendientes los modelos por agente, la inferencia en navegador,
-  Hugging Face, la compactación, la memoria a largo plazo y la reanudación de
+  las descargas de Hugging Face, la compactación, la memoria a largo plazo y la reanudación de
   tareas. Detener la respuesta no revierte acciones que una herramienta ya haya
   ejecutado.
-- Las pruebas de proveedores usan servidores HTTP locales de prueba. La
-  inferencia real con `llama-server`/Ollama, la revisión visual responsive en
-  Chromium a 390/768/1440 px y la validación en Moto G54/Termux siguen
-  pendientes y no se presentan como verificadas.
+- Las pruebas de proveedores de inferencia usan servidores HTTP locales de
+  prueba. La biblioteca Explorar sí se comprobó contra la API oficial del Hub
+  y en Brave/Chromium en Kubuntu. Quedan pendientes la inferencia real con
+  `llama-server`/Ollama y las pruebas en Moto G54/Termux.
 - El rendimiento, la disponibilidad de herramientas del modelo y el
   comportamiento ante desbordamiento deben validarse con el servidor y el
   hardware concretos.

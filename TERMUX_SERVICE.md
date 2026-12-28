@@ -328,10 +328,18 @@ predeterminado; los proveedores de loopback o red privada no requieren
 autorización externa. Un proveedor público requiere activar explícitamente la
 autorización y una variable `MODEL_SECRET_*` si necesita credencial.
 
-En este entorno no se ha probado todavía la inferencia real contra
-`llama-server` u Ollama en el Moto G54, ni la revisión visual responsive en
-Chromium a 390/768/1440 px. Las migraciones se aplican solas al arrancar sobre
-la base existente y conservan conversaciones y proveedores ya configurados.
+En el Moto G54 sigue pendiente comprobar la inferencia real contra
+`llama-server` u Ollama. Las migraciones se aplican al arrancar sobre la base
+existente y conservan conversaciones y proveedores ya configurados.
+
+**Modelos → Explorar** necesita salida HTTPS a `huggingface.co` para actualizar
+metadatos y, opcionalmente, a `cdn-avatars.huggingface.co` para el avatar de
+una ficha. Guarda la caché junto a `STRANDS_DB_PATH` con el sufijo
+`.hf-catalog.sqlite3`. `HF_CATALOG_ENABLED=false` desactiva ese acceso y
+`HF_CATALOG_TTL_MINUTES` ajusta la expiración (60 minutos por defecto).
+La revisión visual en Brave/Chromium se hizo en Kubuntu. En el teléfono quedan
+pendientes el arranque con la base existente, la persistencia tras reiniciar,
+la consulta con caché sin Internet y el consumo mientras el chat está activo.
 
 ## Catálogo MCP en Termux
 

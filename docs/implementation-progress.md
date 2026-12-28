@@ -109,3 +109,83 @@ and Ollama inference, and Moto G54/Termux behavior, were likewise not executed h
 - Context compaction, token-budget policy and full storage management remain pending.
 - Per-agent model choices can build on the provider/model identifiers stored here; the
   current stage stores a conversation-level selection and the default pair.
+
+## Hugging Face library — Phase 1: Hub API
+
+Complete. `src/hugging-face-catalog.ts` uses the public REST API through native `fetch`.
+The official JS client was used as a contract reference; REST gives the app explicit
+control of cursor validation, timeouts, response size, ETags and rate-limit recovery
+without adding a Termux dependency. Hub sorting, tags, author, pipeline and parameter
+count filters are remote. An engine filter is a format hint.
+
+- `node --test ui/model-library.test.ts`: 3 passed. Focused strict TypeScript check passed.
+- Live anonymous probes returned HTTP 200 for filtered GGUF, ONNX and MLC lists, author
+  and parameter filters, model metadata at `HEAD`, and a paginated file tree. The Hub
+  provided `Link` cursors and an `api` rate-limit bucket. No artifacts were downloaded.
+- Pending error: none. Next: persist and revalidate bounded pages.
+
+## Hugging Face library — Phase 2: Cache and HTTP
+
+Complete. `src/model-library.ts` owns an independent bounded SQLite cache. The
+default TTL is 60 minutes. Stale pages return immediately and revalidate in the
+background; the scheduler revisits recently opened first pages. Manual refresh
+uses POST, and identical concurrent requests share one upstream operation.
+The HTTP adapter (`ui/app.ts`, `ui/server.ts`, `src/auth/http.ts`) requires an
+administrator and does not pass request cookies, auth headers or chat data to the Hub.
+
+- Catalog tests: 5 passed (persistence, conditional/manual/scheduled refresh, offline
+  fallback, deduplication, cancellation and eviction). Focused HTTP/auth tests:
+  6 passed. Strict production TypeScript check passed.
+- Pending error: none. Next: wire Explorar into the existing Models view.
+
+## Hugging Face library — Phase 3: Browse interface
+
+Complete. Models now has three tabs: Mis modelos, Proveedores and Explorar.
+The list uses compact rows, neutral segmented filters, a secondary filter dialog,
+same-shell links, debounced/cancellable requests and cursor navigation.
+Only local functional SVG glyphs are rendered; the Hub list API does not provide
+author avatar URLs, and the page does not load third-party imagery.
+
+- `ui/settings.html`, `ui/assets/js/{model-library,models,settings,main}.js`,
+  `ui/assets/css/model-library.css` and the static assets manifest.
+- Focused frontend and catalog suite: 22 passed. Brave/Chromium with a temporary
+  authenticated localhost instance verified live results, GGUF, both page
+  directions, repository search, tab switching and 1440 px layout.
+- Pending error: none. Next: complete repository pages with commit-pinned file
+  metadata and compatibility evidence.
+
+## Hugging Face library — Phase 4: Repository details
+
+Complete. The detail route opens inside Models and loads metadata, files and
+compatibility independently from inference. `src/hugging-face-catalog.ts` enriches
+the detail only on demand, pins the file tree to the returned commit, bounds
+the optional public README excerpt and retrieves only official raster avatars
+on the detail screen. `src/model-compatibility.ts` separates candidate format,
+architecture, integration and unmeasured hardware requirements.
+`ui/assets/js/model-library-detail.js` presents the three visible sections.
+
+- Focused catalog, model and frontend tests: 22 passed. Strict production
+  TypeScript check passed. Brave/Chromium opened the real GPT-2 detail, file
+  list and compatibility; the official API also returned manual gating on a
+  separately probed repository. No request resolved or downloaded model weights.
+- Pending error: none. Next: run the complete regression suite, finish operating
+  notes and capture the browser validation.
+
+## Hugging Face library — Phase 5: Validation and roadmap
+
+Complete in Kubuntu. `README.md`, `TERMUX_SERVICE.md` and
+[`hugging-face-library.md`](hugging-face-library.md) document setup, filter
+coverage, cache limits, browser-engine evidence and the remaining device checks.
+
+| Check | Result |
+|---|---|
+| `TMPDIR=/tmp/opencode node --test ui/*.test.ts` | 83 passed, 0 failed, 0 skipped; includes auth and deep links, cache/retries/offline reads, file metadata, avatar validation, provider administration, chat and MCP regressions. |
+| Strict production TypeScript and `git diff --check` | Passed. The production command is recorded above; the `src/*.ts` glob includes the new backend modules. |
+| Official Hub API and local Brave/Chromium | Live anonymous queries from the backend, format/license filters, likes sorting, debounced repository search, both cursor directions, manual refresh, detail, avatar, file tree, compatibility and return navigation. The browser network log contained no direct requests to the Hub or its CDN. |
+| Responsive layout | Explorar and Compatibilidad at 390, 768 and 1440 CSS pixels without horizontal overflow. General detail captured at 1440 px and Files at 768 px. Captures: `/tmp/opencode/personal-ai-hf-captures/`. |
+
+No implementation blocker remains in Kubuntu. The next verification is on a
+Moto G54 with Termux: open with the existing database, populate the catalog,
+restart the service, open a cached query offline and measure memory and chat
+responsiveness. Model downloads and storage management, browser engines,
+hardware detection and runtime compatibility tests remain separate roadmap items.
