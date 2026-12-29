@@ -644,7 +644,10 @@ function assetFiles(dir: string, prefix = ''): string[] {
 
 test('asset manifest covers every file and shell IDs/references stay consistent', () => {
   const root = fileURLToPath(new URL('./assets/', import.meta.url))
-  assert.deepEqual(assetFiles(root).sort(), [...ASSET_PATHS].sort())
+  // Type declarations support the server import and must never be served as browser assets.
+  const declaration = '/assets/js/gguf-role.d.ts'
+  assert.equal(ASSET_PATHS.some(path => path === declaration), false)
+  assert.deepEqual(assetFiles(root).filter(path => path !== declaration).sort(), [...ASSET_PATHS].sort())
 
   const indexHtml = readFileSync(new URL('./index.html', import.meta.url), 'utf8')
   const settingsHtml = readFileSync(new URL('./settings.html', import.meta.url), 'utf8')

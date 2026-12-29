@@ -2,6 +2,7 @@
 // explícito qué ficheros pueden servirse tras autenticar la sesión.
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { BROWSER_ENGINE_ASSET_PATHS, loadBrowserEngineAssets } from './browser-engine-assets.ts'
 
 type AssetDefinition = { path: string; contentType: string }
 
@@ -35,6 +36,10 @@ const DEFINITIONS: readonly AssetDefinition[] = [
   { path: '/assets/js/models.js', contentType: 'text/javascript; charset=utf-8' },
   { path: '/assets/js/model-library.js', contentType: 'text/javascript; charset=utf-8' },
   { path: '/assets/js/model-library-detail.js', contentType: 'text/javascript; charset=utf-8' },
+  { path: '/assets/js/model-management.js', contentType: 'text/javascript; charset=utf-8' },
+  { path: '/assets/js/gguf-role.js', contentType: 'text/javascript; charset=utf-8' },
+  { path: '/assets/js/browser-chat.js', contentType: 'text/javascript; charset=utf-8' },
+  { path: '/assets/js/browser-management.js', contentType: 'text/javascript; charset=utf-8' },
   { path: '/assets/js/ui/clipboard.js', contentType: 'text/javascript; charset=utf-8' },
   { path: '/assets/js/ui/focus.js', contentType: 'text/javascript; charset=utf-8' },
   { path: '/assets/js/ui/icons.js', contentType: 'text/javascript; charset=utf-8' },
@@ -51,12 +56,16 @@ export type StaticAsset = {
   cacheControl: string
 }
 
-export const ASSET_PATHS = Object.freeze(DEFINITIONS.map(({ path }) => path))
+const ASSET_ROOT = new URL('./assets/', import.meta.url)
+const BROWSER_LOCAL_PATHS = BROWSER_ENGINE_ASSET_PATHS.filter(path => !path.includes('/browser-engine-wllama-'))
 
-export function loadStaticAssets(assetRoot: URL = new URL('./assets/', import.meta.url)): Map<string, StaticAsset> {
+// Inventory of the source-controlled shell files; pinned dependency assets are separately declared.
+export const ASSET_PATHS = Object.freeze([...DEFINITIONS.map(({ path }) => path), ...BROWSER_LOCAL_PATHS])
+
+export function loadStaticAssets(assetRoot: URL = ASSET_ROOT): Map<string, StaticAsset> {
   const assets = new Map<string, StaticAsset>()
   for (const definition of DEFINITIONS) {
-    const relative = definition.path.replace(/^\/assets\//, '')
+    const relative = definition.path.slice('/assets/'.length)
     const content = readFileSync(new URL(relative, assetRoot))
     const digest = createHash('sha256').update(content).digest('base64url').slice(0, 22)
     assets.set(definition.path, {
@@ -66,6 +75,9 @@ export function loadStaticAssets(assetRoot: URL = new URL('./assets/', import.me
       // Privado por sesión y revalidado siempre contra el ETag: nunca mezcla versiones sin caché compartida.
       cacheControl: 'private, no-cache',
     })
+  }
+  if (assetRoot === ASSET_ROOT) {
+    for (const [path, asset] of loadBrowserEngineAssets()) assets.set(path, asset)
   }
   return assets
 }

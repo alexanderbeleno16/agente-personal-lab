@@ -18,6 +18,7 @@ import { ProviderError } from '../src/provider-core.ts'
 import { publicProviderView } from '../src/providers.ts'
 import { catalogCursor, catalogQuery, ModelCatalogError, repoId, repositoryRevision } from '../src/hugging-face-catalog.ts'
 import { ModelLibrary, modelLibraryTtl } from '../src/model-library.ts'
+import { disabledModelStore, modelStoreResponseError, type ModelStoreApi } from './model-store-api.ts'
 import { ChatRuntime } from './chat-runtime.ts'
 import { localProvider, type Generate } from './chat-provider.ts'
 
@@ -41,6 +42,12 @@ export const PAGE_CSP = [
 
 // Respuesta segura por defecto para APIs, errores y respuestas sin HTML.
 const DEFAULT_CSP = "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+const BROWSER_MODEL_ORIGINS = [
+  'huggingface.co', 'cdn-lfs.huggingface.co', 'cdn-lfs-us-1.huggingface.co', 'cdn-lfs-eu-1.huggingface.co',
+  'cdn-lfs.hf.co', 'cdn-lfs-us-1.hf.co', 'cdn-lfs-eu-1.hf.co', 'cas-bridge.xethub.hf.co', 'us.aws.cdn.hf.co',
+].map(host => `https://${host}`).join(' ')
+const BROWSER_PAGE_CSP = PAGE_CSP.replace("connect-src 'self'", `worker-src 'self'; connect-src 'self' ${BROWSER_MODEL_ORIGINS}`)
+const BROWSER_WORKER_CSP = `${DEFAULT_CSP}; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'`
 const EMPTY_ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'
 
 type Evento = { type: string; [key: string]: unknown }
@@ -57,6 +64,8 @@ export type AppOptions = {
   catalogPath?: string
   modelLibrary?: ModelLibrary
   modelLibraryPath?: string
+  /** An initialized server-owned service, closed with this application. */
+  modelStore?: ModelStoreApi
   generate?: Generate
 }
 
@@ -109,9 +118,14 @@ export function createApp(options: AppOptions) {
   let icons = catalogService ? new CatalogIcons(catalogService) : undefined
   let catalogRetry: ReturnType<typeof setTimeout> | undefined
   const clients = new Map<ServerResponse, Client>()
-  let closed = false
   const conversations = service.conversations(now)
   const providers = service.providers(now)
+  const modelStore = options.modelStore
+  if (modelStore?.registry) {
+    modelStore.syncChatInventory()
+    providers.useManagedChat(modelStore.registry)
+  }
+  const assets = loadStaticAssets()
   function publish(owner: string, conversation: string, event: Evento) {
     for (const [res, client] of clients) {
       if (client.owner === owner && (client.conversation === conversation || event.type === 'history')) {
@@ -182,7 +196,6 @@ export function createApp(options: AppOptions) {
   }
 
   const authHttp = new AuthHttp(service, closeSessionStreams)
-  const assets = loadStaticAssets()
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const host = req.headers.host
@@ -243,6 +256,21 @@ export function createApp(options: AppOptions) {
 
     const json = (payload: unknown, status = 200) =>
       res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(payload))
+
+    if (path === '/api/model-store') {
+      if (!modelStore) return post ? json({ error: 'disabled' }, 503) : json(disabledModelStore)
+      const input = post ? await body(req) : undefined
+      try {
+        if (!post) return json(modelStore.snapshot())
+        await modelStore.mutate(input)
+        return json({ ok: true })
+      } catch (error) {
+        const { code, status } = modelStoreResponseError(error)
+        return json({ error: code }, status)
+      }
+    }
+
+    if (path === '/api/models' || path === '/api/providers' || path === '/api/conversations') modelStore?.syncChatInventory()
 
     if (path === '/api/models' && !post) {
       return json(providers.catalog())
@@ -571,6 +599,7 @@ export function createApp(options: AppOptions) {
         'cache-control': asset.cacheControl,
         etag: asset.etag,
         vary: 'Cookie',
+        ...(path === '/assets/js/browser-engine-worker.js' ? { 'content-security-policy': BROWSER_WORKER_CSP } : {}),
       }
       if (etagMatches(req.headers['if-none-match'], asset.etag)) {
         return res.writeHead(304, headers).end()
@@ -591,7 +620,8 @@ export function createApp(options: AppOptions) {
       : readFileSync(url)
     res.writeHead(200, {
       'content-type': MIME[file.split('.').pop() ?? ''],
-      ...(isDocument ? { 'content-security-policy': PAGE_CSP } : {}),
+      ...(isDocument ? { 'content-security-policy': path === '/models' || (isPage(path) && searchParams.has('browser'))
+        ? BROWSER_PAGE_CSP : PAGE_CSP } : {}),
     })
     res.end(content)
   }
@@ -622,9 +652,9 @@ export function createApp(options: AppOptions) {
   }, options.cleanupIntervalMs ?? 300_000)
   cleanupTimer.unref()
 
+  let closing: Promise<void> | undefined
   const close = () => {
-    if (closed) return Promise.resolve()
-    closed = true
+    if (closing) return closing
     clearTimeout(catalogRetry)
     clearInterval(sseTimer)
     clearInterval(cleanupTimer)
@@ -632,7 +662,11 @@ export function createApp(options: AppOptions) {
     clients.clear()
     icons?.cancel()
     modelLibrary?.close()
-    return Promise.all([chat.close().then(() => mcp.close()), catalogService?.close()]).then(() => {})
+    closing = Promise.allSettled([chat.close().then(() => mcp.close()), catalogService?.close(), modelStore?.close()]).then(results => {
+      const rejected = results.find(result => result.status === 'rejected')
+      if (rejected) throw rejected.reason
+    })
+    return closing
   }
 
   // Arranque inicial: sin esto el primer GET / no iniciaba el runner hasta /page, /reset o un cambio en src.

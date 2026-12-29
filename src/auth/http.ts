@@ -66,7 +66,7 @@ function matchProtectedRoute(method: string | undefined, pathname: string): Rout
   if (method === 'GET' && ['/', '/solution', '/memory'].includes(pathname)) return { kind: 'page' }
   if (method === 'GET' && ['/settings', '/orchestrator', '/agents', '/mcp', '/tools', '/models'].includes(pathname)) return { kind: 'admin-page' }
   if (method === 'GET' && pathname === '/api/models') return { kind: 'api' }
-  if ((method === 'GET' || method === 'POST') && ['/api/providers', '/api/model-library'].includes(pathname)) return { kind: 'admin-api' }
+  if ((method === 'GET' || method === 'POST') && ['/api/providers', '/api/model-library', '/api/model-store'].includes(pathname)) return { kind: 'admin-api' }
   if (method === 'GET' && pathname === '/api/model-library/avatar') return { kind: 'admin-api' }
   if ((method === 'GET' || method === 'POST') && pathname === '/api/settings') return { kind: 'admin-api' }
   if ((method === 'GET' || method === 'POST') && pathname === '/api/mcp') return { kind: 'admin-api' }
