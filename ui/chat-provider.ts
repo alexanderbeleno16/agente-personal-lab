@@ -2,6 +2,7 @@ import { fork } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { configuredServers, readConfig } from '../src/agent-config.ts'
 import type { ChatEvent, ContextMessage } from '../src/conversations.ts'
+import { MANAGED_CHAT_PROVIDER_ID } from '../src/managed-chat.ts'
 import type { AgentMcpTool, McpManager } from '../src/mcp-manager.ts'
 import type { RuntimeModel } from '../src/provider-core.ts'
 
@@ -34,6 +35,9 @@ export function localProvider(mcp: McpManager): Generate {
       let output: Awaited<ReturnType<Generate>> | undefined
       let failure: Error | undefined
       let killTimer: ReturnType<typeof setTimeout> | undefined
+      const managedCleanup = model.providerId === MANAGED_CHAT_PROVIDER_ID ? new AbortController() : undefined
+      const toolSignal = managedCleanup ? AbortSignal.any([signal, managedCleanup.signal]) : signal
+      const pendingTools = new Set<Promise<void>>()
 
       function cancel() {
         if (proc.connected) proc.send({ type: 'cancel' }, () => {})
@@ -45,7 +49,7 @@ export function localProvider(mcp: McpManager): Generate {
         const { id, target, serverId, name, input } = event
         let result: string | undefined
         try {
-          if (signal.aborted || typeof id !== 'number' || typeof serverId !== 'string' || typeof name !== 'string' ||
+          if (toolSignal.aborted || typeof id !== 'number' || typeof serverId !== 'string' || typeof name !== 'string' ||
             typeof target !== 'string' || (input != null && (typeof input !== 'object' || Array.isArray(input)))) return
           const authorized = definitions[targets.indexOf(target)]?.some((tool: AgentMcpTool) => tool.serverId === serverId && tool.name === name)
           if (!authorized) return
@@ -54,15 +58,22 @@ export function localProvider(mcp: McpManager): Generate {
           const original = configuredServers(config).get(serverId)
           const current = configuredServers(live).get(serverId)
           if (!assigned?.[serverId]?.includes(name) || JSON.stringify(original) !== JSON.stringify(current)) return
-          result = await mcp.call(serverId, name, (input ?? {}) as Record<string, unknown>, signal)
+          const args = (input ?? {}) as Record<string, unknown>
+          if (managedCleanup && model.apiKey && JSON.stringify(args).includes(model.apiKey)) return
+          result = await mcp.call(serverId, name, args, toolSignal)
         } catch { /* The child receives a tool failure without internal details. */ }
         finally { if (proc.connected) proc.send({ type: 'mcp-result', id, result }, () => {}) }
       }
 
       signal.addEventListener('abort', cancel, { once: true })
       proc.on('message', (event: ChatEvent) => {
-        if (event.type === 'mcp-call') void callTool(event)
-        else if (event.type === 'result' && Array.isArray(event.context) && typeof event.stopReason === 'string') {
+        if (event.type === 'mcp-call') {
+          const task = callTool(event)
+          if (managedCleanup) {
+            pendingTools.add(task)
+            void task.then(() => pendingTools.delete(task), () => pendingTools.delete(task))
+          }
+        } else if (event.type === 'result' && Array.isArray(event.context) && typeof event.stopReason === 'string') {
           const metadata = event.metadata && typeof event.metadata === 'object' && !Array.isArray(event.metadata)
             ? event.metadata as Record<string, unknown> : {}
           output = { context: event.context, stopReason: event.stopReason, metadata }
@@ -75,9 +86,13 @@ export function localProvider(mcp: McpManager): Generate {
         } else if (['text', 'tool', 'toolEnd'].includes(event.type)) emit(event)
       })
       proc.once('error', () => { failure = new Error('No se pudo iniciar el modelo.') })
-      proc.once('close', () => {
+      proc.once('close', async () => {
         clearTimeout(killTimer)
         signal.removeEventListener('abort', cancel)
+        if (managedCleanup) {
+          managedCleanup.abort()
+          await Promise.allSettled(pendingTools)
+        }
         if (signal.aborted) reject(signal.reason)
         else if (output) resolve(output)
         else reject(failure ?? new Error('El modelo se detuvo antes de terminar.'))

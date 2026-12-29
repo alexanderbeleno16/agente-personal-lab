@@ -2,6 +2,8 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { transaction } from './auth/db.ts'
+import { MANAGED_CHAT_PROVIDER_ID, type ManagedChatRegistry } from './managed-chat.ts'
+import type { ManagedLlamaLease } from './managed-llama.ts'
 import { discoverProviderModels, testProvider, type ProviderTestResult } from './provider-adapters.ts'
 import {
   defaultCapabilities, normalizeCapabilities, normalizeParameters, ProviderError,
@@ -24,8 +26,15 @@ type ModelRow = {
 }
 
 export type PublicModelInfo = PublicModelSnapshot & { capabilities: ModelCapabilities }
-export type ResolvedModel = { ref: ModelSelectionRef; snapshot: PublicModelSnapshot; runtime: RuntimeModel }
+export type ResolvedModel = { ref: ModelSelectionRef; snapshot: PublicModelSnapshot } & (
+  | { runtime: RuntimeModel; managed?: undefined }
+  | { managed: { capabilities: ModelCapabilities; acquire: (signal: AbortSignal) => Promise<ManagedLlamaLease> }; runtime?: undefined }
+)
 export type ModelCatalog = { models: PublicModelInfo[]; default: ModelSelectionRef | null }
+
+function unavailableModel() {
+  return new ProviderError('El modelo seleccionado ya no está disponible. Elegí otro modelo.', 409)
+}
 
 function parseObject(value: string): Record<string, unknown> {
   try {
@@ -144,10 +153,15 @@ function positiveEnvNumber(value: string | undefined, options: { integer?: boole
 export class ProviderStore {
   private readonly db: DatabaseSync
   private readonly now: () => number
+  private managedChat?: ManagedChatRegistry
 
   constructor(db: DatabaseSync, now: () => number = Date.now) {
     this.db = db
     this.now = now
+  }
+
+  useManagedChat(registry: ManagedChatRegistry) {
+    this.managedChat = registry
   }
 
   private providerRow(id: string): ProviderRow | undefined {
@@ -351,8 +365,12 @@ export class ProviderStore {
       return null
     }
     const ref = parseSelection(value)
-    const { provider, model } = this.assertModel(ref.providerId, ref.modelId)
-    if (!provider.enabled || !model.enabled) throw new ProviderError('Elegí un modelo de un proveedor habilitado.')
+    if (ref.providerId === MANAGED_CHAT_PROVIDER_ID && this.managedChat) {
+      if (!this.managedChat.model(ref.modelId)) throw unavailableModel()
+    } else {
+      const { provider, model } = this.assertModel(ref.providerId, ref.modelId)
+      if (!provider.enabled || !model.enabled) throw new ProviderError('Elegí un modelo de un proveedor habilitado.')
+    }
     this.setPreference('default_model', JSON.stringify(ref))
     return ref
   }
@@ -410,6 +428,7 @@ export class ProviderStore {
         models.push({ ...snapshot(provider, model), capabilities: model.capabilities })
       }
     }
+    models.push(...(this.managedChat?.catalog() ?? []))
     return { models, default: selectionFromPreference(this.getPreference('default_model')) }
   }
 
@@ -418,11 +437,16 @@ export class ProviderStore {
       ? selectionFromPreference(this.getPreference('default_model'))
       : parseSelection(selection)
     if (!ref) throw new ProviderError('No hay un modelo predeterminado disponible. Configurá un proveedor y un modelo.', 409)
+    const registry = this.managedChat
+    if (ref.providerId === MANAGED_CHAT_PROVIDER_ID && registry) {
+      const model = registry.model(ref.modelId)
+      if (!model) throw unavailableModel()
+      const { capabilities, ...snapshot } = model
+      return { ref, snapshot, managed: { capabilities, acquire: signal => registry.acquire(ref.modelId, signal) } }
+    }
     const providerRow = this.providerRow(ref.providerId)
     const modelRow = providerRow ? this.modelRow(ref.providerId, ref.modelId) : undefined
-    if (!providerRow || !modelRow) {
-      throw new ProviderError('El modelo seleccionado ya no está disponible. Elegí otro modelo.', 409)
-    }
+    if (!providerRow || !modelRow) throw unavailableModel()
     const provider = mapProvider(providerRow)
     const model = mapModel(modelRow)
     if (!provider.enabled || !model.enabled) {

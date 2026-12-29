@@ -1,4 +1,6 @@
 import { ChatError, type ChatEvent, type ChatRun, type ContextMessage, type ConversationStore, type GenerationState } from '../src/conversations.ts'
+import { managedInferenceModel } from '../src/managed-chat.ts'
+import type { ManagedLlamaLease } from '../src/managed-llama.ts'
 import type { ModelSelectionRef, ProviderStore, PublicModelSnapshot, ResolvedModel } from '../src/providers.ts'
 import type { Generate } from './chat-provider.ts'
 
@@ -19,20 +21,20 @@ const sensitive = /^(authorization|proxy-authorization|cookie|api[-_]?key|passwo
 const knownSecrets = () => Object.entries(process.env).flatMap(([key, value]) =>
   (key.startsWith('MCP_SECRET_') || key.startsWith('MODEL_SECRET_')) && value ? [value] : [])
 
-function scrub<T>(value: T, secrets: string[], toolOutput = false): T {
+function scrub<T>(value: T, secrets: string[], toolOutput = false, managedKey?: string): T {
   if (typeof value === 'string') {
     if (toolOutput && /^\s*[{\[]/.test(value)) {
-      try { return JSON.stringify(scrub(JSON.parse(value), secrets, true)) as T }
+      try { return JSON.stringify(scrub(JSON.parse(value), secrets, true, managedKey)) as T }
       catch { /* Plain text or truncated JSON is still checked for known values. */ }
     }
     return secrets.reduce((text, secret) => text.replaceAll(secret, '[credencial oculta]'), value) as T
   }
-  if (Array.isArray(value)) return value.map(item => scrub(item, secrets, toolOutput)) as T
+  if (Array.isArray(value)) return value.map(item => scrub(item, secrets, toolOutput, managedKey)) as T
   if (value && typeof value === 'object') {
     const isResultEvent = 'type' in value && value.type === 'toolEnd'
     return Object.fromEntries(Object.entries(value).map(([key, item]) =>
-      [key, sensitive.test(key) ? '[credencial oculta]'
-        : scrub(item, secrets, toolOutput || key === 'toolResult' || (isResultEvent && key === 'result'))])) as T
+      [managedKey ? key.replaceAll(managedKey, '[credencial oculta]') : key, sensitive.test(key) ? '[credencial oculta]'
+        : scrub(item, secrets, toolOutput || key === 'toolResult' || (isResultEvent && key === 'result'), managedKey)])) as T
   }
   return value
 }
@@ -117,7 +119,7 @@ export class ChatRuntime {
     this.active = active
     this.send(active, { type: 'ask', prompt: run.prompt, userId: run.userId, position: run.position,
       model: resolved.snapshot })
-    active.task = this.execute(active, this.generate, !branch, resolved.runtime)
+    active.task = this.execute(active, this.generate, !branch, resolved)
     return { id: run.id, conversationId: run.conversationId, messageId: run.messageId }
   }
 
@@ -128,8 +130,7 @@ export class ChatRuntime {
     })
   }
 
-  private async execute(active: Active, generate: Generate, allowTools: boolean,
-    runtime: ResolvedModel['runtime']) {
+  private async execute(active: Active, generate: Generate, allowTools: boolean, resolved: ResolvedModel) {
     const { run, owner, controller } = active
     const secrets = knownSecrets()
     let state: GenerationState = 'completed'
@@ -137,6 +138,7 @@ export class ChatRuntime {
     let metadata: Record<string, unknown> = active.metadata
     let error = ''
     let pendingText: ChatEvent | undefined
+    let lease: ManagedLlamaLease | undefined
     const record = (event: ChatEvent) => {
       if (event.type === 'text' && !event.text) return
       const last = active.events.at(-1)
@@ -156,9 +158,17 @@ export class ChatRuntime {
     try {
       const previous = scrub(this.store.selectContext(owner, run.conversationId, run.position), secrets)
       this.store.write(run, 'generating', active.events, undefined, active.metadata)
-      const output = await generate({ prompt: run.prompt, context: previous, allowTools, model: runtime,
-        signal: controller.signal, emit: event => {
-        if (controller.signal.aborted) return
+      const model = resolved.managed
+        ? managedInferenceModel(resolved.snapshot, resolved.managed.capabilities, lease = await resolved.managed.acquire(controller.signal))
+        : resolved.runtime
+      if (lease) {
+        secrets.push(lease.apiKey)
+        lease.signal.throwIfAborted()
+      }
+      const signal = lease?.signal ?? controller.signal
+      const output = await generate({ prompt: run.prompt, context: previous, allowTools, model,
+        signal, emit: event => {
+        if (signal.aborted) return
         active.bytes += Buffer.byteLength(JSON.stringify(event))
         if (active.bytes > maxTurnBytes) {
           active.stop = 'error'
@@ -170,7 +180,7 @@ export class ChatRuntime {
         if (pendingText && !continuation) record(pendingText)
         const text = continuation ? String(pendingText?.text) + event.text : event.text
         pendingText = undefined
-        const safe = scrub({ ...event, ...(textEvent ? { text } : {}) }, secrets)
+        const safe = scrub({ ...event, ...(textEvent ? { text } : {}) }, secrets, false, lease?.apiKey)
         if (textEvent) {
           const value = String(safe.text)
           // A credential can be split across model deltas. Hold only a possible prefix.
@@ -187,6 +197,7 @@ export class ChatRuntime {
         }
         record(safe)
       } })
+      lease?.signal.throwIfAborted()
       metadata = { ...(output.metadata ?? {}), ...active.metadata, stopReason: output.stopReason }
       if (output.stopReason === 'cancelled') state = 'cancelled'
       else if (output.stopReason !== 'endTurn' && output.stopReason !== 'stopSequence') {
@@ -197,7 +208,7 @@ export class ChatRuntime {
           error = 'La respuesta quedó incompleta porque alcanzó el límite de salida.'
         } else error = 'El modelo no completó la respuesta.'
       } else {
-        context = scrub(output.context, secrets)
+        context = scrub(output.context, secrets, false, lease?.apiKey)
         if (Buffer.byteLength(JSON.stringify(context)) > maxTurnBytes) {
           context = undefined
           state = 'error'
@@ -208,6 +219,8 @@ export class ChatRuntime {
       state = 'error'
       error = cause instanceof Error ? cause.message : 'No se pudo completar la respuesta.'
     } finally {
+      // A Generate promise settles after runner shutdown and managed tool cleanup.
+      lease?.release()
       if (pendingText) record(pendingText)
       clearTimeout(active.timer)
       state = active.stop ?? state
@@ -215,7 +228,7 @@ export class ChatRuntime {
         ? 'La respuesta se interrumpió.' : state === 'error' ? error || 'El asistente no pudo completar la respuesta.' : ''
       error = scrub(error, secrets)
       const events = active.events
-      const finalMetadata = scrub({ ...metadata, error }, secrets)
+      const finalMetadata = scrub({ ...metadata, error }, secrets, false, lease?.apiKey)
       try {
         this.store.write(run, state, events, state === 'completed' ? context : undefined, finalMetadata)
       } catch {
