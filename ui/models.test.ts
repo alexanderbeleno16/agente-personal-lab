@@ -227,7 +227,7 @@ test('model picker handles an empty catalog and dropped default without inventin
   assert.match(refreshed[0].textContent, /Sin modelo predeterminado/)
 })
 
-test('models pane and picker static contracts keep secrets out and pending features honest', () => {
+test('models pane and picker static contracts keep secrets out and separate device and server installs', () => {
   const settings = read('./settings.html')
   const index = read('./index.html')
   const models = read('./assets/js/models.js')
@@ -236,8 +236,10 @@ test('models pane and picker static contracts keep secrets out and pending featu
 
   assert.match(settings, /id="models-view"/)
   assert.match(settings, /id="provider-dialog"[\s\S]*?id="model-dialog"/)
-  assert.match(settings, /Inferencia en navegador[\s\S]*?Pendiente[\s\S]*?WebGPU y WASM/)
-  assert.match(settings, /Hugging Face[\s\S]*?Pendiente[\s\S]*?consentimiento explícito/)
+  assert.match(settings, /id="managed-models"[\s\S]*?id="browser-models"/)
+  assert.match(models, /import '\.\/browser-management\.js'/)
+  assert.match(settings, /id="hf-library" aria-label="Biblioteca de Hugging Face"/)
+  assert.match(read('./assets/js/browser-management.js'), /enableBrowserModelInstall\(browserModelSource, probeBrowserEngine\)/)
   assert.equal(settings.includes('type="password"'), false)
 
   for (const action of ['create', 'update', 'delete', 'test', 'discover', 'add-model', 'update-model', 'delete-model', 'set-default']) {
@@ -266,7 +268,7 @@ test('model library keeps public repository navigation separate from configured 
   const detail = read('./assets/js/model-library-detail.js')
   const tabs = /id="models-nav"[\s\S]*?<\/nav>/u.exec(settings)?.[0]
   const explore = /id="hf-library"[\s\S]*?id="provider-dialog"/u.exec(settings)?.[0]
-  assert.match(tabs!, /Mis modelos[\s\S]*Proveedores[\s\S]*Explorar/u)
+  assert.match(tabs!, /Mis modelos[\s\S]*Descargas[\s\S]*Explorar[\s\S]*Almacenamiento[\s\S]*Proveedores/u)
   assert.match(explore!, /id="hf-search"[\s\S]*id="hf-results"[\s\S]*id="hf-next"/u)
   assert.doesNotMatch(explore!, /<(?:select|details)\b/u)
   assert.doesNotMatch(list + detail, /innerHTML|insertAdjacentHTML|\/api\/providers|localStorage|\/resolve\//u)

@@ -1,4 +1,5 @@
 import { icon } from './ui/icons.js';
+import { createBrowserInstall, createServerInstall, ggufAuxiliaryLabel } from './model-management.js';
 
 const make = (tag, text = '', props = {}) => Object.assign(document.createElement(tag), { textContent: text }, props);
 const number = new Intl.NumberFormat('es');
@@ -77,7 +78,7 @@ function fileRow(file) {
   const row = make('li', '', { className: 'model-library-file' });
   const copy = make('div');
   const label = [
-    FILE_KIND[file.kind], file.format?.toUpperCase(),
+    ggufAuxiliaryLabel(file) ?? FILE_KIND[file.kind], file.format?.toUpperCase(),
     file.quantization ? `${file.quantization} (según nombre)` : null,
     file.shard ? `Parte ${file.shard.part} de ${file.shard.count}` : null,
   ].filter(Boolean);
@@ -97,6 +98,7 @@ function compatibility(model, files) {
     const format = engine.format.toUpperCase();
     const evidence = engine.formatSource === 'file' ? `${format}: extensión observada en la revisión.`
       : engine.formatSource === 'tag' ? `${format}: formato declarado en el Hub.`
+      : engine.status === 'incompatible' && engine.format === 'gguf' ? 'No se encontraron pesos GGUF de un modelo base en esta revisión.'
       : engine.status === 'incompatible' ? `No se encontró ${format} en el árbol completo de esta revisión.`
       : `Sin evidencia de ${format} en los metadatos consultados.`;
     row.append(title,
@@ -122,6 +124,7 @@ export function openModelDetail({ host, id, signal, request, cacheStatus, modelM
   let writingFiles = false;
   let writingModel = false;
   let fileError = '';
+  const serverInstall = createServerInstall(signal);
 
   const back = make('a', '', { href: backHref, className: 'library-back' });
   back.dataset.moduleLink = '';
@@ -163,6 +166,15 @@ export function openModelDetail({ host, id, signal, request, cacheStatus, modelM
     list.append(...filePage.data.files.map(fileRow));
     wrap.append(list);
     if (!filePage.data.files.length && !writingFiles) wrap.append(make('p', 'No hay archivos en esta página.', { className: 'settings-description' }));
+    else {
+      const model = modelPage.data;
+      serverInstall.update(model, filePage.data, writingFiles);
+      wrap.append(serverInstall.element);
+      if (!writingFiles) {
+        const browserInstall = createBrowserInstall(model, filePage.data, signal);
+        if (browserInstall) wrap.append(browserInstall);
+      }
+    }
     if (fileIndex || filePage.cursor) {
       const paging = make('div', '', { className: 'model-library-pages' });
       const previous = make('button', 'Anterior', { type: 'button', className: 'settings-button', disabled: writingFiles || !fileIndex });

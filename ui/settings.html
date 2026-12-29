@@ -70,12 +70,23 @@
     <div class="library-subnav">
       <nav id="models-nav" aria-label="Secciones de modelos">
         <a data-module-link href="/models" data-models-tab="mine">Mis modelos</a>
-        <a data-module-link href="/models?tab=providers" data-models-tab="providers">Proveedores</a>
+        <a data-module-link href="/models?tab=downloads" data-models-tab="downloads">Descargas</a>
         <a data-module-link href="/models?tab=explore" data-models-tab="explore">Explorar</a>
+        <a data-module-link href="/models?tab=storage" data-models-tab="storage">Almacenamiento</a>
+        <a data-module-link href="/models?tab=providers" data-models-tab="providers">Proveedores</a>
       </nav>
     </div>
     <p id="models-status" class="settings-description" role="status"></p>
-    <section id="configured-models" class="models-providers" aria-label="Mis modelos"></section>
+    <div id="models-mine" class="models-providers">
+      <section id="managed-models" class="model-store-panel" aria-label="Modelos en el servidor"></section>
+      <section id="browser-models" aria-label="Modelos en este navegador" hidden></section>
+      <section class="models-providers" aria-labelledby="configured-models-title">
+        <h2 id="configured-models-title">Modelos de proveedores</h2>
+        <div id="configured-models" class="models-providers"></div>
+      </section>
+    </div>
+    <section id="managed-downloads" class="model-store-panel" aria-label="Descargas de modelos" hidden></section>
+    <section id="managed-storage" class="model-store-panel" aria-label="Almacenamiento de modelos" hidden></section>
     <section id="model-providers" aria-label="Proveedores de inferencia" hidden>
       <div class="library-controls model-library-toolbar">
         <button class="settings-button" type="button" id="provider-add">Añadir proveedor</button>
@@ -140,20 +151,6 @@
         </form>
       </dialog>
     </section>
-    <section class="models-pending" id="models-pending" aria-labelledby="models-pending-title">
-      <h2 id="models-pending-title">Preparado para próximas etapas</h2>
-      <div class="models-pending-grid">
-        <article class="models-pending-card">
-          <h3>Inferencia en navegador <span class="model-badge model-badge--plain">Pendiente</span></h3>
-          <p class="settings-description">WebGPU y WASM se documentan como preparación futura. Esta etapa no ejecuta modelos en el navegador ni envía credenciales al cliente.</p>
-        </article>
-        <article class="models-pending-card">
-          <h3>Hugging Face: descargas <span class="model-badge model-badge--plain">Pendiente</span></h3>
-          <p class="settings-description">La descarga y ejecución desde Hugging Face requieren cuotas de almacenamiento, integridad, licencias y consentimiento explícito. No se descargan modelos en esta etapa.</p>
-        </article>
-      </div>
-    </section>
-
     <dialog class="mcp-dialog models-dialog" id="provider-dialog" aria-labelledby="provider-title">
       <form id="provider-form" novalidate>
         <header class="settings-bar">

@@ -1,7 +1,8 @@
 /** Administración de proveedores y modelos de inferencia (solo administradores). */
-import { loginUrlFor } from './core/api.js';
 import { confirmDialog } from './ui/focus.js';
+import './browser-management.js';
 import { declaredHubModelLink, openModelLibrary } from './model-library.js';
+import { openModelManagement, requestModelAdmin as api } from './model-management.js';
 
 const $ = (id) => document.getElementById(id);
 const make = (tag, text = '', props = {}) => Object.assign(document.createElement(tag), { textContent: text }, props);
@@ -24,27 +25,6 @@ function setStatus(message = '', kind = '') {
   if (!node) return;
   node.textContent = message;
   node.dataset.kind = kind;
-}
-
-async function api(path, payload) {
-  let response;
-  try {
-    response = await fetch(path, payload ? {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
-    } : { cache: 'no-store' });
-  } catch {
-    throw new Error('Sin conexión con el servidor.');
-  }
-  if (response.status === 401) {
-    location.assign(loginUrlFor(location));
-    throw new Error('La sesión ha caducado.');
-  }
-  if (!response.ok) {
-    let message = '';
-    try { message = (await response.text()).trim().slice(0, 250); } catch { /* respuesta ilegible */ }
-    throw new Error(message || `No se pudo completar la solicitud (${response.status}).`);
-  }
-  return response.status === 204 ? undefined : response.json();
 }
 
 function field(title, input, hint) {
@@ -510,18 +490,22 @@ for (const dialog of [providerDialog, modelDialog]) {
 }
 
 export function openModels(signal) {
+  if (signal?.aborted) return;
   const query = new URLSearchParams(location.search);
   const requested = query.get('tab');
-  const tab = requested === 'explore' || requested === 'providers' ? requested : 'mine';
-  $('configured-models').hidden = tab !== 'mine';
+  const tab = ['explore', 'providers', 'downloads', 'storage'].includes(requested) ? requested : 'mine';
+  const managed = { mine: $('managed-models'), downloads: $('managed-downloads'), storage: $('managed-storage') };
+  $('models-mine').hidden = tab !== 'mine';
   $('model-providers').hidden = tab !== 'providers';
   $('hf-library').hidden = tab !== 'explore';
-  $('models-pending').hidden = tab !== 'mine';
-  $('models-status').hidden = tab === 'explore';
+  $('models-status').hidden = tab !== 'mine' && tab !== 'providers';
+  for (const [key, panel] of Object.entries(managed)) panel.hidden = tab !== key;
   for (const link of $('models-nav').querySelectorAll('[data-models-tab]')) {
     if (link.dataset.modelsTab === tab) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  if (tab !== 'explore') return loadProviders(true);
-  if (!signal?.aborted) openModelLibrary(query, signal);
+  if (tab === 'explore') return openModelLibrary(query, signal);
+  if (tab === 'providers') return loadProviders(true);
+  const management = openModelManagement({ host: managed[tab], tab, signal });
+  return tab === 'mine' ? Promise.all([loadProviders(true), management]) : management;
 }
