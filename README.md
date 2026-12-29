@@ -1,5 +1,7 @@
 # Personal AI
 
+![Tres pequeños robots cruzan senderos de luz menta y violeta entre un navegador y un teléfono que funciona como servidor con Termux, sobre un fondo de medianoche.](docs/assets/personal-ai.svg)
+
 Personal AI es un proyecto en evolución hacia una plataforma autohospedada de
 agentes de inteligencia artificial personalizables (*Agent Harness*). Busca
 ofrecer una interfaz web para conversar con modelos locales y, progresivamente,
