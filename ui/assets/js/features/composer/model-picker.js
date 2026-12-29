@@ -1,5 +1,6 @@
 /** Selector de modelo del compositor: búsqueda local sobre el catálogo público. */
 import { icon } from '../../ui/icons.js';
+import { BROWSER_AUXILIARY_MESSAGE, browserAuxiliaryModelId } from '../../browser-chat.js';
 
 const normalize = (value) => String(value ?? '')
   .normalize('NFD')
@@ -10,11 +11,11 @@ function selectionRef(value) {
   if (!value || typeof value !== 'object') return null;
   const { providerId, modelId } = value;
   if (typeof providerId !== 'string' || typeof modelId !== 'string') return null;
-  return { providerId, modelId };
+  return { providerId, modelId, ...(value.execution === 'browser' ? { execution: 'browser' } : {}) };
 }
 
 function modelKey(ref) {
-  return ref ? `${ref.providerId}:${ref.modelId}` : '';
+  return ref ? JSON.stringify([ref.execution ?? 'server', ref.providerId, ref.modelId]) : '';
 }
 
 function modelMatches(model, query) {
@@ -35,6 +36,7 @@ export function createModelPicker({ button, label, dialog, search, list, status,
   let catalog = { models: [], default: null };
   let catalogSignature = '';
   let selection = null;
+  let browserChat = false;
   let externalStatus = '';
   let busy = false;
 
@@ -51,20 +53,26 @@ export function createModelPicker({ button, label, dialog, search, list, status,
 
   function updateLabel() {
     const selected = selectionRef(selection);
-    const model = selected ? findModel(selected) ?? nearestModel(selected) : findModel(catalog.default);
+    const model = selected ? findModel(selected) ?? nearestModel(selected) : browserChat ? null : findModel(catalog.default);
     if (selected && !model) {
-      label.textContent = `${selected.modelId} · no disponible`;
+      const local = selected.execution === 'browser';
+      const auxiliary = local && browserAuxiliaryModelId(selected.modelId);
+      label.textContent = auxiliary ? 'Navegador · requiere modelo base'
+        : local ? 'Navegador · modelo no disponible' : `${selected.modelId} · no disponible`;
       button.dataset.state = 'missing';
-      button.title = `El modelo elegido (${selected.providerId}/${selected.modelId}) no está disponible. Elegí otro.`;
+      button.title = auxiliary ? BROWSER_AUXILIARY_MESSAGE
+        : local ? 'El modelo de este chat no figura entre las descargas del navegador. Revisá Modelos.'
+          : `El modelo elegido (${selected.providerId}/${selected.modelId}) no está disponible. Elegí otro.`;
       return;
     }
     if (model) {
-      label.textContent = model.modelDisplayName || model.modelId;
+      const name = model.modelDisplayName || model.modelId;
+      label.textContent = model.execution === 'browser' ? `Navegador · ${name}` : name;
       button.dataset.state = selected ? 'selected' : 'default';
       button.title = `${selected ? 'Modelo de esta conversación' : 'Modelo predeterminado'}: ${model.providerName} · ${model.modelId}`;
       return;
     }
-    label.textContent = catalog.models.length ? 'Elegir modelo' : 'Sin modelos';
+    label.textContent = browserChat ? 'Navegador · elegir modelo' : catalog.models.length ? 'Elegir modelo' : 'Sin modelos';
     button.dataset.state = 'empty';
     button.title = catalog.models.length
       ? 'Elegir modelo'
@@ -133,17 +141,17 @@ export function createModelPicker({ button, label, dialog, search, list, status,
           ? `Predeterminado del servidor · ${defaultModel.providerName}`
           : 'Configurá un modelo predeterminado en Modelos.',
         meta: defaultModel ? capabilitySummary(defaultModel) : '',
-        selected: selectionRef(selection) === null,
+        selected: !browserChat && selectionRef(selection) === null,
         disabled: !defaultModel,
       }));
     }
 
     for (const model of models) {
-      const ref = { providerId: model.providerId, modelId: model.modelId };
+      const ref = selectionRef(model);
       list.append(optionRow({
         ref,
         title: model.modelDisplayName || model.modelId,
-        detail: `${model.providerName} · ${model.modelId}`,
+        detail: model.execution === 'browser' ? 'En este navegador · solo texto, sin servidor' : `${model.providerName} · ${model.modelId}`,
         meta: capabilitySummary(model),
         selected: selectionRef(selection) !== null && modelKey(selection) === modelKey(ref),
       }));
@@ -197,10 +205,14 @@ export function createModelPicker({ button, label, dialog, search, list, status,
 
   return {
     setCatalog(next) {
-      const models = Array.isArray(next?.models)
-        ? next.models.filter((model) => model && typeof model.providerId === 'string' && typeof model.modelId === 'string')
-        : [];
-      const normalized = { models, default: selectionRef(next?.default) };
+      const valid = model => model && typeof model.providerId === 'string' && typeof model.modelId === 'string';
+      const serverModels = Array.isArray(next?.models)
+        ? next.models.filter(valid).map(({ execution, ...model }) => model) : [];
+      const localModels = Array.isArray(next?.browserModels)
+        ? next.browserModels.filter(valid).map(model => ({ ...model, execution: 'browser' })) : [];
+      const serverDefault = selectionRef(next?.default);
+      if (serverDefault) delete serverDefault.execution;
+      const normalized = { models: [...serverModels, ...localModels], default: serverDefault };
       const signature = JSON.stringify(normalized);
       if (signature === catalogSignature) return;
       catalogSignature = signature;
@@ -208,11 +220,10 @@ export function createModelPicker({ button, label, dialog, search, list, status,
       updateLabel();
       renderList();
     },
-    setSelection(next) {
+    setSelection(next, { browser = false } = {}) {
       const normalized = selectionRef(next);
-      const signature = modelKey(normalized);
-      if (signature === modelKey(selection) && (normalized?.modelId ?? null) === (selection?.modelId ?? null)
-        && (normalized?.providerId ?? null) === (selection?.providerId ?? null)) return;
+      if (browser === browserChat && modelKey(normalized) === modelKey(selection)) return;
+      browserChat = browser;
       selection = normalized;
       updateLabel();
       renderList();

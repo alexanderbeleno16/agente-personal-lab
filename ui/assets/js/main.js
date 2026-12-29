@@ -13,8 +13,15 @@ import { createModelPicker } from './features/composer/model-picker.js';
 import { createChatView } from './features/chat/chat.js';
 import { chatHref, createHistoryView, editChatValue, requestId } from './features/chat/history.js';
 import { createInitialState, reduceEvent } from './features/chat/stream.js';
+import { browserChatHref, browserChatRoute, browserEngineError, browserPickerModels, createBrowserChat } from './browser-chat.js';
+
+const loadBrowserEngine = () => import('./browser-engine.js');
 
 const $ = (id) => document.getElementById(id);
+const DRAFT_HANDOFF = 'personal-ai.document-drafts.v1';
+const isModelsRoute = path => path === '/models';
+const isBrowserChatDocument = (path, search) => (path === '/' || path === '/solution')
+  && new URLSearchParams(search).has('browser');
 
 function hydrateIcons(root = document) {
   for (const node of root.querySelectorAll('[data-icon]')) {
@@ -28,6 +35,9 @@ function updateAppHeight() {
 }
 
 function boot() {
+  // Match the policy on the original HTML response, not the current history entry.
+  const modelsDocument = isModelsRoute(location.pathname);
+  const browserDocument = isBrowserChatDocument(location.pathname, location.search);
   // La ruta heredada /solution conserva su entrada en el servidor, pero Personal AI vive en /.
   if (location.pathname === '/solution') {
     history.replaceState(null, '', '/');
@@ -89,7 +99,21 @@ function boot() {
   let navigationVersion = 0;
   let settingsNavigation;
   let composer;
+  let handoffEnabled = modelsDocument;
+  let modelsReturnChat = null;
+
+  function needsDocument(path, search) {
+    // The download document must never be used for other views. A directly loaded browser
+    // chat also has the server's browser CSP; do not carry it into ordinary chat/settings.
+    return modelsDocument !== isModelsRoute(path) || (browserDocument && !isBrowserChatDocument(path, search));
+  }
+
   async function showRoute(focus = false) {
+    if (needsDocument(location.pathname, location.search)) {
+      handoffEnabled = true;
+      location.reload(); // A same-document Back/Forward entry needs its own response headers.
+      return;
+    }
     const version = ++navigationVersion;
     const [view, title] = routes.get(location.pathname) ?? routes.get('/');
     settingsNavigation?.abort();
@@ -97,13 +121,23 @@ function boot() {
     settingsNavigation = navigation;
     currentView = view;
     if (view !== 'mcp' && $('mcp-edit-dialog')?.open) $('mcp-edit-dialog').close();
-    $('main').hidden = activityToggle.hidden = view !== 'chat';
+    const params = new URLSearchParams(location.search);
+    const local = view === 'chat' ? browserChatRoute(params) : null;
+    $('main').hidden = view !== 'chat';
+    activityToggle.hidden = view !== 'chat' || !!local;
     if (view === 'chat') {
       composer?.resize();
-      void activateConversation(new URLSearchParams(location.search).get('chat'));
-      if (sessionReady) void loadModelCatalog();
+      if (local) {
+        activateBrowserConversation(local.id);
+        if (accountReady) void loadBrowserCatalog();
+      } else {
+        void activateConversation(params.get('chat'));
+        if (sessionReady) void loadModelCatalog();
+      }
+    } else if (currentBrowser !== null) {
+      leaveBrowserConversation();
     }
-    if (view !== 'chat' && !activityPanel.hidden) {
+    if (activityToggle.hidden && !activityPanel.hidden) {
       setActivityOpen(false);
     }
     const settings = $('settings-content');
@@ -126,7 +160,13 @@ function boot() {
     if (focus && navigationVersion === version) (view === 'chat' ? $('main') : view === 'pending' ? $('pending-module') : settings)?.focus();
   }
   function navigate(url) {
-    if (url !== location.pathname + location.search) history.pushState(null, '', url);
+    const target = new URL(url, location.origin);
+    if (needsDocument(target.pathname, target.search)) {
+      handoffEnabled = true;
+      location.assign(url);
+      return;
+    }
+    if (url !== location.pathname + location.search + location.hash) history.pushState(null, '', url);
     void showRoute(true);
   }
   document.addEventListener('click', event => {
@@ -136,7 +176,9 @@ function boot() {
     event.preventDefault();
     $('profile-menu').open = false;
     sidebar.closeDrawer({ returnFocus: false });
-    navigate(link.classList.contains('brand') ? chatHref(currentConversation) : link.pathname + link.search);
+    const activeChat = currentBrowser === null
+      ? chatHref(currentConversation ?? (currentView !== 'chat' ? modelsReturnChat : null)) : browserChatHref(currentBrowser);
+    navigate(link.classList.contains('brand') ? activeChat : link.pathname + link.search + link.hash);
   });
   globalThis.addEventListener('popstate', () => { void showRoute(); });
 
@@ -193,17 +235,60 @@ function boot() {
   let currentConversation = null;
   let conversationVersion = 0;
   let sessionReady = false;
+  let accountReady = false;
+  let accountId = '';
+  let browserDraft = null;
+  let draftServerSelection = null;
+  let currentBrowser = null;
+  let browserRouteError = '';
   let receipt;
   let newChatSelection = null;
   let modelCatalog = { models: [], default: null };
+  let browserModels = [];
   let modelCatalogVersion = 0;
+  let browserCatalogVersion = 0;
+  let serverCatalogStatus = '';
+  let browserCatalogStatus = '';
   const drafts = new Map();
+  const composerInput = $('composer-input');
+  const spellcheck = composerInput.getAttribute('spellcheck');
+  const browserHistorySection = document.createElement('section');
+  browserHistorySection.className = 'sidebar-section conversation-history';
+  browserHistorySection.hidden = true;
+  browserHistorySection.setAttribute('aria-labelledby', 'browser-history-heading');
+  const browserHistoryHeading = document.createElement('h2');
+  browserHistoryHeading.className = 'sidebar-heading';
+  browserHistoryHeading.id = 'browser-history-heading';
+  browserHistoryHeading.textContent = 'Chats en este navegador';
+  const browserHistoryList = document.createElement('div');
+  browserHistorySection.append(browserHistoryHeading, browserHistoryList);
+  $('history-list').closest('section').after(browserHistorySection);
+
+  const browserChat = createBrowserChat({
+    engine: async () => (await loadBrowserEngine()).browserEngine,
+    storage: () => globalThis.localStorage,
+    newId: requestId,
+    onChange(historyChanged) {
+      if (currentBrowser !== null) renderBrowserConversation();
+      if (historyChanged) renderBrowserHistory();
+    },
+    onError: message => toast.show(message, { kind: 'error' }),
+  });
 
   const api = createApi({
     onUnauthorized() {
       if (redirecting) return;
       redirecting = true;
       try { sseClient?.close('unauthorized'); } catch { /* ya cerrado */ }
+      accountReady = false;
+      accountId = '';
+      browserChat.setAccount('');
+      renderBrowserHistory();
+      if (currentBrowser !== null) {
+        composer.clear();
+        browserRouteError = 'La sesión ha caducado.';
+        renderBrowserConversation();
+      }
       location.assign(loginUrlFor(location));
     },
   });
@@ -214,13 +299,13 @@ function boot() {
   function updateModelPicker() {
     const conversation = store.getState().conversation;
     const selection = conversation ? conversation.modelSelection ?? null : newChatSelection;
-    modelPicker.setCatalog(modelCatalog);
-    modelPicker.setSelection(selection);
+    modelPicker.setCatalog({ ...modelCatalog, browserModels });
+    modelPicker.setSelection(selection, { browser: currentBrowser !== null });
   }
 
   async function loadModelCatalog(showStatus = false) {
     const version = ++modelCatalogVersion;
-    if (showStatus) modelPicker.setStatus('Cargando modelos…');
+    if (showStatus) { serverCatalogStatus = 'Cargando modelos del servidor…'; updateCatalogStatus(); }
     try {
       const catalog = await api.models();
       if (version !== modelCatalogVersion || redirecting) return;
@@ -228,14 +313,47 @@ function boot() {
         models: Array.isArray(catalog?.models) ? catalog.models : [],
         default: catalog?.default ?? null,
       };
-      if (showStatus) modelPicker.setStatus('');
+      serverCatalogStatus = '';
+      updateCatalogStatus();
       updateModelPicker();
     } catch (error) {
       if (version !== modelCatalogVersion || redirecting) return;
       if (showStatus || !modelCatalog.models.length) {
-        modelPicker.setStatus(error?.message || 'No se pudieron cargar los modelos configurados.');
+        serverCatalogStatus = error?.message || 'No se pudieron cargar los modelos configurados.';
+        updateCatalogStatus();
       }
     }
+  }
+
+  function updateCatalogStatus() {
+    modelPicker.setStatus([serverCatalogStatus, browserCatalogStatus].filter(Boolean).join(' '));
+  }
+
+  async function loadBrowserCatalog(showStatus = false) {
+    const version = ++browserCatalogVersion;
+    if (!accountReady) {
+      if (showStatus) {
+        browserCatalogStatus = 'Iniciá sesión para usar modelos en este navegador.';
+        updateCatalogStatus();
+      }
+      return;
+    }
+    if (showStatus) { browserCatalogStatus = 'Buscando descargas del navegador…'; updateCatalogStatus(); }
+    try {
+      const { browserEngine } = await loadBrowserEngine();
+      const models = await browserEngine.list();
+      if (version !== browserCatalogVersion || !accountReady) return;
+      browserModels = browserPickerModels(models);
+      browserCatalogStatus = browserModels.length ? '' : models.length
+        ? 'Los archivos descargados son auxiliares y requieren un modelo base. Descargá los pesos del modelo base desde Modelos.'
+        : 'No hay modelos descargados en este navegador. Descargá uno desde Modelos.';
+    } catch (error) {
+      if (version !== browserCatalogVersion || !accountReady) return;
+      browserModels = [];
+      browserCatalogStatus = browserEngineError(error, 'No se pudieron consultar los modelos descargados en este navegador.');
+    }
+    updateCatalogStatus();
+    updateModelPicker();
   }
 
   const modelPicker = createModelPicker({
@@ -246,12 +364,27 @@ function boot() {
     list: $('model-picker-list'),
     status: $('model-picker-status'),
     closeButton: $('model-picker-close'),
-    onOpen: () => loadModelCatalog(true),
+    onOpen: () => Promise.all([loadModelCatalog(true), loadBrowserCatalog(true)]),
     async onChoose(selection) {
-      if (currentConversation) {
+      if (selection?.execution === 'browser') {
+        const model = browserModels.find(model => model.modelId === selection.modelId);
         try {
-          await api.conversationAction({ action: 'model', id: currentConversation, model: selection });
-          const activeId = currentConversation;
+          if (!accountReady || !model) throw new Error('El modelo no está disponible en este navegador.');
+          if (currentBrowser === null || browserRouteError) navigate(browserChatHref());
+          browserChat.select(model);
+        } catch (error) {
+          toast.show(error.message, { kind: 'error' });
+          throw error;
+        }
+        return;
+      }
+      if (currentBrowser !== null) openConversation(null);
+      if (currentConversation) {
+        const activeId = currentConversation;
+        const version = conversationVersion;
+        try {
+          await api.conversationAction({ action: 'model', id: activeId, model: selection });
+          if (version !== conversationVersion) return;
           store.update(state => state.conversation && state.conversation.id === activeId
             ? { ...state, conversation: { ...state.conversation, modelSelection: selection } }
             : state);
@@ -272,7 +405,150 @@ function boot() {
     navigate(chatHref(id));
   }
 
+  function saveServerDraft() {
+    drafts.delete(currentConversation);
+    if (composer.getValue()) drafts.set(currentConversation, composer.getValue());
+    if (drafts.size > 12) drafts.delete(drafts.keys().next().value);
+  }
+
+  function saveDocumentDrafts() {
+    if (!handoffEnabled || !accountId) return;
+    if (currentBrowser !== null) {
+      browserDraft = { id: currentBrowser, text: composer.getValue(),
+        selection: currentBrowser === '' ? browserChat.state().conversation?.modelSelection ?? null : null };
+      modelsReturnChat = null;
+    } else if (!modelsDocument) {
+      saveServerDraft();
+      modelsReturnChat = currentView === 'chat' ? currentConversation : currentConversation ?? modelsReturnChat;
+      draftServerSelection = newChatSelection;
+    }
+    try {
+      // Tab-local only. IDs and route parameters are the only data used in navigation URLs.
+      globalThis.sessionStorage.setItem(DRAFT_HANDOFF, JSON.stringify({ accountId, server: [...drafts],
+        serverSelection: draftServerSelection, browser: browserDraft, returnChat: modelsReturnChat }));
+    } catch { /* Browser storage can be unavailable; navigation must still enforce the destination CSP. */ }
+  }
+
+  function restoreDocumentDrafts() {
+    if (!accountId) return;
+    try {
+      const storage = globalThis.sessionStorage;
+      const raw = storage.getItem(DRAFT_HANDOFF);
+      if (raw === null) return;
+      storage.removeItem(DRAFT_HANDOFF);
+      const saved = JSON.parse(raw);
+      if (saved?.accountId !== accountId) return;
+      handoffEnabled = true;
+      for (const [id, text] of (Array.isArray(saved.server) ? saved.server : []).slice(-12)) {
+        if ((id === null || typeof id === 'string') && typeof text === 'string') drafts.set(id, text);
+      }
+      modelsReturnChat = typeof saved.returnChat === 'string' ? saved.returnChat : null;
+      if (typeof saved.browser?.id === 'string' && typeof saved.browser.text === 'string') browserDraft = saved.browser;
+      const model = saved.serverSelection;
+      if (typeof model?.providerId === 'string' && typeof model.modelId === 'string') {
+        draftServerSelection = { providerId: model.providerId, modelId: model.modelId };
+      }
+    } catch { /* Ignore unavailable or invalid tab-local draft data. */ }
+  }
+
+  function leaveBrowserConversation() {
+    browserChat.leave();
+    currentBrowser = null;
+    browserRouteError = '';
+    composer.clear();
+    if (spellcheck === null) composerInput.removeAttribute('spellcheck');
+    else composerInput.setAttribute('spellcheck', spellcheck);
+    renderBrowserHistory();
+    store.update(createInitialState);
+    // Reset the server connection label until its own stream reports state.
+    connectionState = 'connecting';
+    header.setConnection(connectionState);
+    composer.setValue(drafts.get(null) ?? '');
+  }
+
+  function renderBrowserConversation() {
+    store.update(() => ({ ...createInitialState(), ...browserChat.state() }));
+  }
+
+  function activateBrowserConversation(id, force = false) {
+    if (currentBrowser === id && !force) return;
+    if (currentBrowser === null) saveServerDraft();
+    ++conversationVersion;
+    sseClient?.close();
+    sseClient = null;
+    currentConversation = null;
+    currentBrowser = id;
+    browserRouteError = '';
+    receipt = undefined;
+    newChatSelection = null;
+    historyView.setActive(null);
+    composer.clear();
+    composerInput.setAttribute('spellcheck', 'false');
+    if (accountReady) {
+      try {
+        browserChat.open(id);
+        if (browserDraft?.id === id) {
+          if (id === '' && browserDraft.selection) browserChat.select(browserDraft.selection);
+          composer.setValue(browserDraft.text);
+          browserDraft = null;
+        }
+      } catch (error) { browserRouteError = error.message; }
+    }
+    renderBrowserConversation();
+    renderBrowserHistory();
+  }
+
+  function openBrowserConversation(id) {
+    sidebar.closeDrawer({ returnFocus: false });
+    navigate(browserChatHref(id));
+  }
+
+  function renderBrowserHistory() {
+    browserHistorySection.hidden = !accountReady;
+    browserHistoryList.replaceChildren();
+    if (!accountReady) return;
+    try {
+      for (const item of browserChat.list()) {
+        const row = document.createElement('div');
+        row.className = 'history-row';
+        const link = document.createElement('a');
+        link.className = 'history-link';
+        link.href = browserChatHref(item.id);
+        link.textContent = link.title = item.title;
+        if (currentBrowser === item.id) link.setAttribute('aria-current', 'page');
+        link.onclick = event => {
+          if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          openBrowserConversation(item.id);
+        };
+        const remove = document.createElement('button');
+        remove.className = 'icon-button';
+        remove.type = 'button';
+        remove.setAttribute('aria-label', `Eliminar ${item.title} de este navegador`);
+        remove.append(icon('x'));
+        remove.onclick = async () => {
+          if (!await confirmDialog({ title: '¿Eliminar este chat del navegador?',
+            body: 'Se eliminará solo este chat de este navegador.', confirmLabel: 'Eliminar', danger: true })) return;
+          try {
+            browserChat.remove(item.id);
+            if (currentBrowser === item.id) openBrowserConversation('');
+          } catch (error) { toast.show(error.message, { kind: 'error' }); }
+        };
+        row.append(link, remove);
+        browserHistoryList.append(row);
+      }
+      if (browserHistoryList.childElementCount) return;
+      const empty = document.createElement('p');
+      empty.className = 'sidebar-empty';
+      empty.textContent = 'Aún no hay chats locales.';
+      browserHistoryList.append(empty);
+    } catch (error) {
+      browserHistoryList.textContent = error.message;
+    }
+  }
+
   async function activateConversation(id) {
+    if (currentBrowser !== null) leaveBrowserConversation();
     if (id === currentConversation && sseClient) return;
     const version = ++conversationVersion;
     if (id === null) {
@@ -280,9 +556,7 @@ function boot() {
       updateModelPicker();
     }
     if (id !== currentConversation) {
-      drafts.delete(currentConversation);
-      if (composer.getValue()) drafts.set(currentConversation, composer.getValue());
-      if (drafts.size > 12) drafts.delete(drafts.keys().next().value);
+      saveServerDraft();
       currentConversation = id;
       historyView.setActive(id);
       composer.setValue(drafts.get(id) ?? '');
@@ -307,6 +581,19 @@ function boot() {
   }
 
   function renderNotices(state, force = false) {
+    if (currentBrowser !== null) {
+      const signature = `browser|${browserRouteError}`;
+      if (!force && signature === noticeSignature) return;
+      noticeSignature = signature;
+      const notice = document.createElement('div');
+      notice.className = 'notice';
+      notice.dataset.kind = browserRouteError ? 'warning' : 'info';
+      notice.setAttribute('role', 'status');
+      notice.textContent = browserRouteError || 'Chat en este navegador. Los mensajes no se envían al servidor y no se usan herramientas.';
+      noticeRegion.replaceChildren(notice);
+      noticeRegion.hidden = false;
+      return;
+    }
     const showReconnect = connectionState === 'reconnecting';
     const showCrash = state.crashCount > dismissedCrashCount;
     const signature = `${showReconnect}|${showCrash}`;
@@ -360,18 +647,25 @@ function boot() {
 
     chatViewApi.render(state);
     header.setAgent(state);
-    if (currentView === 'chat') header.setTitle(state.conversation?.title ?? 'Personal AI');
+    if (currentBrowser !== null) {
+      // Browser responses can echo prompts. Keep generated links inert; no branch actions go to the server.
+      for (const link of messagesEl.querySelectorAll('.md a[href]')) link.removeAttribute('href');
+      for (const action of messagesEl.querySelectorAll('[data-message-action="edit"], [data-message-action="regenerate"]')) action.hidden = true;
+      $('connection-chip').dataset.state = 'offline';
+      $('connection-chip').title = 'Este chat no usa el servidor';
+      $('connection-label').textContent = 'En este navegador';
+      $('agent-chip').title = 'Estado del motor local del navegador';
+    }
+    if (currentView === 'chat') header.setTitle(state.conversation?.title ?? (currentBrowser !== null ? 'Chat en este navegador' : 'Personal AI'));
     $('older-messages').hidden = !state.before;
     const origin = $('chat-origin');
     origin.hidden = !state.conversation?.originId;
     if (state.conversation?.originId) origin.href = chatHref(state.conversation.originId);
-    const placeholder = state.conversation?.archived
-      ? 'Desarchivá este chat para continuarlo'
-      : state.ready
-        ? 'Escribe un mensaje…'
-        : state.readyKnown
-          ? 'El asistente no está disponible'
-          : 'Preparando asistente…';
+    let placeholder = 'Escribe un mensaje…';
+    if (currentBrowser !== null && !state.ready) {
+      placeholder = browserRouteError || (accountReady ? 'Elegí un modelo descargado en este navegador' : 'Verificando la sesión…');
+    } else if (state.conversation?.archived) placeholder = 'Desarchivá este chat para continuarlo';
+    else if (!state.ready) placeholder = state.readyKnown ? 'El asistente no está disponible' : 'Preparando asistente…';
 
     composer.setState({
       disabled: !state.ready || Boolean(state.conversation?.archived),
@@ -403,12 +697,24 @@ function boot() {
     charCount: $('char-count'),
     hint: $('composer-hint'),
     async onCancel() {
+      if (currentBrowser !== null) { browserChat.cancel(); return; }
       const turn = store.getState().turns.at(-1);
       if (currentConversation && turn?.status === 'streaming') {
         await api.conversationAction({ action: 'cancel', id: currentConversation, messageId: turn.id });
       }
     },
     async onSubmit(prompt) {
+      if (currentBrowser !== null) {
+        try {
+          const { id } = browserChat.submit(prompt);
+          if (currentBrowser !== id) {
+            currentBrowser = id;
+            history.replaceState(null, '', browserChatHref(id));
+            renderBrowserHistory();
+          }
+          return { ok: true };
+        } catch (error) { return { ok: false, error: error.message }; }
+      }
       const id = currentConversation;
       const version = conversationVersion;
       if (!receipt || receipt.prompt !== prompt || receipt.id !== id) {
@@ -445,6 +751,7 @@ function boot() {
   renderState(store.getState());
 
   async function messageAction(action, turn) {
+    if (currentBrowser !== null) return;
     const id = currentConversation;
     if (!id || !turn.userId) return;
     let request;
@@ -466,9 +773,10 @@ function boot() {
 
   newChatButton.addEventListener('click', () => {
     drafts.delete(null);
-    newChatSelection = null;
+    newChatSelection = draftServerSelection = null;
+    modelsReturnChat = null;
     receipt = undefined;
-    if (!currentConversation) composer.clear();
+    if (currentBrowser === null && !currentConversation) composer.clear();
     openConversation(null);
     updateModelPicker();
   });
@@ -510,6 +818,9 @@ function boot() {
     try {
       const session = await api.getSession();
       applyUser(session.user);
+      accountId = typeof session.user?.id === 'string' ? session.user.id : '';
+      accountReady = Boolean(accountId);
+      if (accountReady) browserChat.setAccount(accountId);
       return true;
     } catch (error) {
       if (error instanceof ApiError && error.code === 'UNAUTHORIZED') return false;
@@ -568,22 +879,54 @@ function boot() {
   document.fonts?.ready.then(() => { if (currentView === 'chat') composer.resize(); });
   globalThis.visualViewport?.addEventListener('resize', onViewportChange);
   globalThis.addEventListener('resize', onViewportChange);
-  globalThis.addEventListener('focus', historyView.refresh);
+  function refreshOnFocus() {
+    historyView.refresh();
+    renderBrowserHistory();
+    if (currentBrowser !== null) void loadBrowserCatalog();
+  }
+  globalThis.addEventListener('focus', refreshOnFocus);
+  globalThis.addEventListener('storage', renderBrowserHistory);
 
+  let cleaned = false;
   function cleanup() {
+    if (cleaned) return; // A BFCache restore reloads; do not overwrite its newer handoff on the second pagehide.
+    cleaned = true;
+    saveDocumentDrafts();
+    settingsNavigation?.abort();
+    browserChat.leave();
     try { sseClient?.close(); } catch { /* ya cerrado */ }
     chatViewApi.destroy();
     globalThis.visualViewport?.removeEventListener('resize', onViewportChange);
     globalThis.removeEventListener('resize', onViewportChange);
-    globalThis.removeEventListener('focus', historyView.refresh);
+    globalThis.removeEventListener('focus', refreshOnFocus);
+    globalThis.removeEventListener('storage', renderBrowserHistory);
   }
 
   async function prepare() {
     if (!(await loadSession())) return;
     sessionReady = true;
+    restoreDocumentDrafts();
     historyView.refresh();
-    void loadModelCatalog();
-    if (!redirecting) await activateConversation(currentConversation);
+    renderBrowserHistory();
+    if (redirecting) return;
+    if (currentBrowser !== null) {
+      activateBrowserConversation(currentBrowser, true);
+      if (!accountReady) {
+        browserRouteError = 'No se pudo verificar la cuenta para el chat en el navegador.';
+        renderBrowserConversation();
+      } else void loadBrowserCatalog();
+    } else {
+      void loadModelCatalog();
+      const activation = activateConversation(currentConversation);
+      if (!modelsDocument) {
+        if (drafts.has(currentConversation)) composer.setValue(drafts.get(currentConversation));
+        if (currentConversation === null && draftServerSelection) {
+          newChatSelection = draftServerSelection;
+          updateModelPicker();
+        }
+      }
+      await activation;
+    }
   }
 
   globalThis.addEventListener('pagehide', cleanup);
