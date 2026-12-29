@@ -2,7 +2,7 @@ import { chmodSync, closeSync, openSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { transaction } from './auth/db.ts'
 import { catalogQuery, HuggingFaceCatalogProvider, ModelCatalogError, type CatalogFilePage, type CatalogFormat, type CatalogModel, type CatalogModelDetail } from './hugging-face-catalog.ts'
-import { evaluateCompatibility } from './model-compatibility.ts'
+import { artifactKind, evaluateCompatibility } from './model-compatibility.ts'
 
 type Request = { kind: 'search'; query: ReturnType<typeof catalogQuery> }
   | { kind: 'model'; id: string }
@@ -93,14 +93,24 @@ export class ModelLibrary {
     const request: Request = { kind: 'model', id }
     const detail = this.saved(JSON.stringify(request))?.data as CatalogModelDetail | undefined
     const model = detail?.revision === revision ? detail : undefined
-    const formats = result.data.files.map(file => file.format).filter((format): format is CatalogFormat =>
-      format !== null && format !== 'safetensors')
+    // Normalize on read, including old cached pages revalidated with a 304.
+    const files = result.data.files.map(file => {
+      const kind = artifactKind(file.path, file.kind)
+      return kind === file.kind ? file : { ...file, kind, quantization: null }
+    })
+    const auxiliaryGguf = (file: typeof files[number]) => file.format === 'gguf' && file.kind === 'auxiliary'
+    const formats = files.filter(file => !auxiliaryGguf(file)).map(file => file.format)
+      .filter((format): format is CatalogFormat => format !== null && format !== 'safetensors')
+    const declaredFormats = model?.formats ?? []
+    const onlyAuxiliaryGgufs = result.data.complete && !formats.includes('gguf') && files.some(auxiliaryGguf)
     return {
       ...result,
       data: {
         ...result.data,
+        files,
         compatibility: evaluateCompatibility({
-          declaredFormats: model?.formats ?? [], artifactFormats: formats,
+          declaredFormats: onlyAuxiliaryGgufs ? declaredFormats.filter(format => format !== 'gguf') : declaredFormats,
+          artifactFormats: formats,
           architectures: model?.architectures ?? [], contextWindow: model?.contextWindow ?? null,
           completeTree: result.data.complete,
         }),

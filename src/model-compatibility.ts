@@ -1,4 +1,5 @@
 import type { CatalogFormat } from './hugging-face-catalog.ts'
+import { ggufAuxiliaryRole } from '../ui/assets/js/gguf-role.js'
 
 export type ModelArtifact = {
   path: string
@@ -9,6 +10,10 @@ export type ModelArtifact = {
   shard: { part: number; count: number } | null
   gitOid: string | null
   lfsSha256: string | null
+}
+
+export function artifactKind(path: string, kind: ModelArtifact['kind']): ModelArtifact['kind'] {
+  return ggufAuxiliaryRole(path) ? 'auxiliary' : kind
 }
 
 export type ArtifactReference = { source: 'hugging-face'; repoId: string; revision: string; file: ModelArtifact }

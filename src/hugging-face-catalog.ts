@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { imageType } from './catalog-icons.ts'
 import { readLimitedText } from './provider-core.ts'
-import { evaluateCompatibility, type ArtifactReference, type ModelArtifact } from './model-compatibility.ts'
+import { artifactKind, evaluateCompatibility, type ArtifactReference, type ModelArtifact } from './model-compatibility.ts'
 
 const HUB = 'https://huggingface.co'
 const AVATAR_CDN = 'https://cdn-avatars.huggingface.co'
@@ -199,9 +199,9 @@ function describeFile(raw: unknown): ModelArtifact | null {
     : /\.onnx$/u.test(name) ? 'onnx'
     : /^(?:mlc-chat-config\.json|ndarray-cache\.json|params_shard_\d+\.bin)$/u.test(name) ? 'mlc'
     : name.endsWith('.safetensors') ? 'safetensors' : null
-  const kind = /^(?:tokenizer(?:[._-]|$)|special_tokens_map\.|vocab\.|merges\.|spiece\.model|sentencepiece[._-])/u.test(name) ? 'tokenizer'
+  const kind = artifactKind(path, /^(?:tokenizer(?:[._-]|$)|special_tokens_map\.|vocab\.|merges\.|spiece\.model|sentencepiece[._-])/u.test(name) ? 'tokenizer'
     : /(?:^|[-_])config\.json$/u.test(name) || /(?:^ndarray-cache\.json|\.index\.json)$/u.test(name) ? 'configuration'
-    : format || /^(?:pytorch_model.*\.bin|tf_model\.h5|flax_model\.msgpack|[^/]+\.tflite)$/u.test(name) ? 'weights' : 'auxiliary'
+    : format || /^(?:pytorch_model.*\.bin|tf_model\.h5|flax_model\.msgpack|[^/]+\.tflite)$/u.test(name) ? 'weights' : 'auxiliary')
   const part = /[-_](\d{1,5})-of-(\d{1,5})(?=\.)/u.exec(name)
   const shard = part && Number(part[1]) > 0 && Number(part[1]) <= Number(part[2])
     ? { part: Number(part[1]), count: Number(part[2]) } : null

@@ -206,6 +206,64 @@ test('the periodic refresh timer revalidates a recently accessed search without 
 const REVISION = 'a'.repeat(40)
 const REPO = 'author/model'
 
+const auxiliaryPaths = ['nested/mtp-Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf', 'nested/model_MmPrOj.GGUF']
+
+test('catalog classifies auxiliary GGUFs separately from stand-alone weights', async () => {
+  const ordinary = ['mtp/model.gguf', 'nested/model-mmprojection.gguf', 'nested/model-mtproxy.gguf']
+  const provider = new HuggingFaceCatalogProvider(async () => json(
+    [...auxiliaryPaths, ...ordinary].map(path => ({ type: 'file', path, size: 10 })),
+  ))
+  const page = await provider.files(REPO, REVISION, '')
+  assert.ok(!page.unchanged)
+  assert.deepEqual(page.data.files.map(({ path, kind, format }) => [path, kind, format]), [
+    ...auxiliaryPaths.map(path => [path, 'auxiliary', 'gguf']),
+    ...ordinary.map(path => [path, 'weights', 'gguf']),
+  ])
+})
+
+test('a cached legacy file page cannot advertise auxiliary GGUFs as weights after a 304 or offline', async t => {
+  let offline = false
+  let calls = 0
+  const provider = new HuggingFaceCatalogProvider(async (input, options) => {
+    if (new URL(String(input)).pathname.includes('/revision/')) {
+      return json({ id: REPO, sha: REVISION, tags: ['gguf'], cardData: { description: 'Tagged GGUF repository' } })
+    }
+    calls++
+    if (offline) throw new Error('offline')
+    assert.equal(new Headers(options?.headers).get('if-none-match'), '"legacy"')
+    return new Response(null, { status: 304 })
+  })
+  const files = provider.files.bind(provider)
+  provider.files = async (...args) => !args[4] ? {
+    data: { source: 'hugging-face', repoId: REPO, revision: REVISION, complete: args[2] === '', totalBytes: 20,
+      files: auxiliaryPaths.map(path => ({ path, format: 'gguf', kind: 'weights', bytes: 10,
+        quantization: null, shard: null, gitOid: null, lfsSha256: null })) },
+    cursor: null, etag: '"legacy"', hasNextLink: false,
+  } : files(...args)
+  const cache = new ModelLibrary(':memory:', { provider })
+  t.after(() => cache.close())
+  await cache.model(REPO)
+  const incomplete = await cache.files(REPO, REVISION, 'later')
+  const gguf = (page: typeof incomplete) => page.data.compatibility.filter(engine => engine.format === 'gguf')
+  for (const engine of gguf(incomplete)) {
+    assert.equal(engine.status, 'potential')
+    assert.equal(engine.formatSource, 'tag', 'an incomplete page cannot rule out weights on other pages')
+  }
+  const initial = await cache.files(REPO, REVISION, '')
+  const revalidated = await cache.files(REPO, REVISION, '', { force: true })
+  offline = true
+  const stale = await cache.files(REPO, REVISION, '', { force: true })
+  assert.deepEqual([initial.stale, revalidated.stale, stale.stale], [false, false, true])
+  assert.equal(calls, 3, 'one revalidation and two offline attempts')
+  for (const result of [initial, revalidated, stale]) {
+    assert.deepEqual(result.data.files.map(({ path, kind }) => [path, kind]), auxiliaryPaths.map(path => [path, 'auxiliary']))
+    for (const engine of gguf(result)) {
+      assert.equal(engine.status, 'incompatible')
+      assert.equal(engine.formatSource, null)
+    }
+  }
+})
+
 test('an individual metadata request exposes only documented fields, uses a bounded plain card and respects gated access', async () => {
   const calls: URL[] = []
   const provider = new HuggingFaceCatalogProvider(async (input, options) => {
