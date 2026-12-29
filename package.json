@@ -13,6 +13,7 @@
   "dependencies": {
     "@modelcontextprotocol/client": "^2.4.0",
     "@strands-agents/sdk": "^1.24.0",
+    "@wllama/wllama": "2.3.7",
     "openai": "^6.49.0",
     "zod": "^4.6.7"
   },
